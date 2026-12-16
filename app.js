@@ -1,6 +1,7 @@
 (async function () {
   const TILES = 'https://a.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png?key=cb1_29jn_1_8d2900ea2e749aa56f2aff9c';
   const ATTR = 'Maps &copy; Carto, Data &copy; OpenStreetMap contributors';
+  const LOWER_48 = [[24.4, -125.0], [49.4, -66.5]];
   const SVGNS = 'http://www.w3.org/2000/svg';
   const $ = (id) => document.getElementById(id);
   const nf = (n) => n.toLocaleString();
@@ -56,12 +57,21 @@
 
   // ---- Tab switching ----
   let sumMap = null, countyMap = null, flightMap = null;
-  function switchTab(name) {
+  let countyMapFitted = false;
+  function switchTab(name, skipCountyFit) {
     document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === name));
     document.querySelectorAll('.tab-panel').forEach((p) => p.classList.toggle('active', p.id === `tab-${name}`));
     if (name === 'summary') setTimeout(() => { if (sumMap) sumMap.invalidateSize(); drawSummaryYear(); }, 30);
     if (name === 'counties' && countyMap) {
-      setTimeout(() => { countyMap.invalidateSize(); drawCountyTime(); drawCountyStates(); }, 50);
+      setTimeout(() => {
+        countyMap.invalidateSize();
+        if (!countyMapFitted && !skipCountyFit) {
+          countyMap.fitBounds(LOWER_48, { padding: [10, 10] });
+          countyMapFitted = true;
+        }
+        drawCountyTime();
+        drawCountyStates();
+      }, 50);
     }
     if (name === 'flights' && flightMap) {
       setTimeout(() => { flightMap.invalidateSize(); renderFlights(); }, 50);
@@ -99,7 +109,12 @@
   };
 
   let cIdx = STEPS.length - 1, cTimer = null, cMetric = 'c';
-  countyMap = L.map('county-map', { preferCanvas: true, minZoom: 4, maxBounds: [[20, -170], [55, -57]] }).setView([39.5, -96], 4);
+  countyMap = L.map('county-map', {
+    preferCanvas: true,
+    zoomSnap: 0.25,
+    minZoom: 3,
+    maxBounds: [[18, -172], [72, -62]],
+  }).fitBounds(LOWER_48, { padding: [10, 10] });
   L.tileLayer(TILES, { attribution: ATTR }).addTo(countyMap);
 
   const countyLayer = L.geoJSON(geomData.geo, {
@@ -495,10 +510,6 @@
   const cPrev = allCounties.filter((r) => firstCountyYear(r) === prevY).length;
   const big500Tot = allCounties.filter((r) => r.p >= 500000).length;
   const big500Vis = visCounties.filter((r) => r.p >= 500000).length;
-  const washTot = allCounties.filter((r) => /^Washington(\s|$)/i.test(r.n)).length;
-  const washVis = visCounties.filter((r) => /^Washington(\s|$)/i.test(r.n)).length;
-  const nyTot = allCounties.filter((r) => r.st === 'New York').length;
-  const nyVis = visCounties.filter((r) => r.st === 'New York').length;
   const largestRemCounties = unvisCounties
     .slice().sort((a, b) => b.p - a.p).slice(0, 3)
     .map((r) => `${shortCounty(r.n)} (${STATE_ABBR[r.st] || r.st})`).join(', ');
@@ -511,35 +522,39 @@
     apCounts[f[3]] = (apCounts[f[3]] || 0) + 1;
     airCounts[f[1]] = (airCounts[f[1]] || 0) + 1;
   });
-  const topAps = Object.entries(apCounts).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, n]) => `${k}: ${n}`).join(', ');
-  const topAirs = Object.entries(airCounts).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, n]) => `${k}: ${n}`).join(', ');
+  const topAps = Object.entries(apCounts).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, n]) => `${k} (${n})`).join(', ');
+  const topAirs = Object.entries(airCounts).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, n]) => `${k} (${n})`).join(', ');
   const remHubs = (flightData.hubs || [])
     .filter((h) => !AP[h.c])
     .sort((a, b) => b.e - a.e).slice(0, 3)
     .map((h) => h.c).join(', ');
 
   $('sum-kpis').innerHTML = [
-    ['U.S. Counties', nf(visCounties.length), `${(visCounties.length / allCounties.length * 100).toFixed(1)}% of ${nf(allCounties.length)} · +${cYTD} YTD (${cPrev} in ${prevY})`],
-    ['U.S. Population', `${(visCounties.reduce((a, r) => a + r.p, 0) / totalPop * 100).toFixed(1)}%`, `${visStates} states · ${big500Vis}/${big500Tot} over 500k`],
-    ['Total Flights', nf(F.length), `${Object.keys(AP).length} airports · ${Object.keys(AC).length} airlines · +${fYTD} YTD (${fPrev} in ${prevY})`],
+    ['U.S. Counties', nf(visCounties.length), `${(visCounties.length / allCounties.length * 100).toFixed(1)}% of ${nf(allCounties.length)}`],
+    ['U.S. Population', `${(visCounties.reduce((a, r) => a + r.p, 0) / totalPop * 100).toFixed(1)}%`, `${visStates} states`],
+    ['Total Flights', nf(F.length), `${Object.keys(AP).length} airports · ${Object.keys(AC).length} airlines`],
     ['Miles Flown', nf(totalMiles), `Since ${yMin}`],
   ].map(([l, v, s]) => `<div class="kpi"><div class="kpi-l">${l}</div><div class="kpi-v">${v}</div><div class="kpi-s">${s}</div></div>`).join('');
 
   $('sum-highlights').innerHTML =
-    `<div><span class="hl-label">Counties</span><b>${washVis}/${washTot}</b> Washington Counties &middot; <b>${nyVis}/${nyTot}</b> New York &middot; <b>Largest remaining:</b> ${esc(largestRemCounties)}</div>` +
-    `<div><span class="hl-label">Flights</span>Top airports [${esc(topAps)}] &middot; Top airlines [${esc(topAirs)}]` +
+    `<div><span class="hl-label">Counties</span><b>YTD:</b> +${cYTD} (${cPrev} in ${prevY}) &middot; <b>Over 500k:</b> ${big500Vis}/${big500Tot} &middot; <b>Largest remaining:</b> ${esc(largestRemCounties)}</div>` +
+    `<div><span class="hl-label">Flights</span><b>YTD:</b> +${fYTD} (${fPrev} in ${prevY}) &middot; <b>Top airports:</b> ${esc(topAps)} &middot; <b>Top airlines:</b> ${esc(topAirs)}` +
     (remHubs ? ` &middot; <b>Largest remaining:</b> ${esc(remHubs)}` : '') + `</div>`;
 
-  // Interactive static-time State Map using true state polygons (states_geom.json)
+  // Interactive static-time State Map tightly cropped to the Lower 48
   if ($('sum-state-map')) {
     $('sum-state-legend').innerHTML =
       LEVELS.map((L) => `<span><i style="background:${L.color}"></i>${L.label}</span>`).join('') +
       '<span><i style="background:#e7e6e0;border:1px solid #ccc"></i>Unvisited</span>';
 
     sumMap = L.map('sum-state-map', {
-      preferCanvas: true, minZoom: 3, maxZoom: 6, scrollWheelZoom: false,
-      maxBounds: [[18, -172], [58, -56]],
-    }).setView([38.5, -96.5], 3);
+      preferCanvas: true,
+      zoomSnap: 0.25,
+      minZoom: 3,
+      maxZoom: 6,
+      scrollWheelZoom: false,
+      maxBounds: [[18, -172], [72, -62]],
+    }).fitBounds(LOWER_48, { padding: [6, 6] });
     L.tileLayer(TILES, { attribution: ATTR }).addTo(sumMap);
 
     if (statesGeom) {
@@ -563,7 +578,8 @@
           layer.on('mouseover', () => { layer.setStyle(stateStyle(st, true)); layer.bringToFront(); });
           layer.on('mouseout', () => layer.setStyle(stateStyle(st, false)));
           layer.on('click', () => {
-            switchTab('counties');
+            countyMapFitted = true;
+            switchTab('counties', true);
             if (BOUNDS[st]) setTimeout(() => countyMap.fitBounds(BOUNDS[st], { padding: [20, 20] }), 80);
           });
           layer.bindTooltip(() => {
