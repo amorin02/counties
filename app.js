@@ -499,20 +499,18 @@
       if (!arc) return;
       const color = flightData.codeColors[r.lastCode] || flightData.defaultColor;
       const weight = Math.min(5.5, 1.8 + 0.5 * Math.log2(r.n));
-      const layer = L.geoJSON(
-        { type: 'Feature', geometry: { type: 'MultiLineString', coordinates: arc.s } },
-        { style: { color, weight, opacity: 0.8 } }
-      );
-      layer.on('mouseover', () => layer.setStyle({ weight: weight + 2.5, opacity: 1 }));
-      layer.on('mouseout', () => layer.setStyle({ weight, opacity: 0.8 }));
-      layer.bindTooltip(
+      const latlngs = arc.s.map((seg) => seg.map(([lon, lat]) => [lat, lon]));
+      const vis = L.polyline(latlngs, { color, weight, opacity: 0.8, interactive: false }).addTo(routeLayer);
+      const hit = L.polyline(latlngs, { color, weight: Math.max(16, weight + 12), opacity: 0, interactive: true }).addTo(routeLayer);
+      hit.on('mouseover', () => { vis.setStyle({ weight: weight + 2.5, opacity: 1 }); vis.bringToFront(); airportLayer.eachLayer((m) => m.bringToFront()); });
+      hit.on('mouseout', () => vis.setStyle({ weight, opacity: 0.8 }));
+      hit.bindTooltip(
         `<div class="tip-title">${esc(r.a1)} &ndash; ${esc(r.a2)}</div>` +
         `<div class="tip-sub">${esc(realCity(r.a1))} &ndash; ${esc(realCity(r.a2))}</div>` +
         `<div class="tip-line"><b>Distance:</b> ${nf(arc.m)} miles &middot; <b>Times flown:</b> ${r.n}</div>` +
         routeHistoryTable(r.hist),
         { sticky: true }
       );
-      layer.addTo(routeLayer);
     });
 
     Object.entries(apStats).forEach(([code, s]) => {
@@ -1008,14 +1006,23 @@
   const visStates = new Set(visCounties.map((r) => r.st)).size;
   const totalMiles = F.reduce((a, f) => a + flightMiles(f), 0);
 
+  const fmtYM = (ym) => {
+    if (!ym || !isFinite(ym)) return null;
+    if (ym <= dateData.baselineYear * 100 + 12) return `${dateData.baselineYear} or earlier`;
+    return `${MONTHS[(ym % 100) - 1]} ${Math.floor(ym / 100)}`;
+  };
+
   const stInfo = {};
   allCounties.forEach((r) => {
-    const s = stInfo[r.st] || (stInfo[r.st] = { tot: 0, vis: 0, popTot: 0, popVis: 0, best: 99 });
+    const s = stInfo[r.st] || (stInfo[r.st] = { tot: 0, vis: 0, popTot: 0, popVis: 0, best: 99, firstYM: Infinity });
     s.tot++; s.popTot += r.p;
     const lv = cLevel(r, latestYM);
     if (lv >= 0) {
       s.vis++; s.popVis += r.p;
       if (lv < s.best) s.best = lv;
+      LEVELS.forEach((L) => {
+        if (r[L.key] != null && r[L.key] < s.firstYM) s.firstYM = r[L.key];
+      });
     }
   });
 
@@ -1102,8 +1109,10 @@
             const status = s.best < LEVELS.length
               ? `<span class="dot" style="background:${LEVELS[s.best].color}"></span>${LEVELS[s.best].label}`
               : 'Unvisited';
+            const firstStr = fmtYM(s.firstYM);
             return `<div class="tip-title">${esc(st)}</div>` +
                    `<div><b>Status:</b> ${status}</div>` +
+                   (firstStr ? `<div><b>First entered:</b> ${firstStr}</div>` : '') +
                    `<div><b>Counties:</b> ${nf(s.vis)} of ${nf(s.tot)} (${(s.vis / s.tot * 100).toFixed(1)}%)</div>` +
                    `<div><b>Population:</b> ${(s.popVis / s.popTot * 100).toFixed(1)}%</div>`;
           }, { sticky: true });
