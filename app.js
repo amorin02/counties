@@ -1,10 +1,10 @@
 (async function () {
   const TILES = 'https://a.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png?key=cb1_29jn_1_8d2900ea2e749aa56f2aff9c';
-  const ATTR = 'Maps © Carto, Data © OpenStreetMap contributors';
+  const ATTR = 'Maps &copy; Carto, Data &copy; OpenStreetMap contributors';
   const SVGNS = 'http://www.w3.org/2000/svg';
   const $ = (id) => document.getElementById(id);
   const nf = (n) => n.toLocaleString();
-  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&', '<': '<', '>': '>', '"': '"' }[c]));
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const el = (tag, attrs, parent) => {
     const e = document.createElementNS(SVGNS, tag);
     for (const k in attrs) e.setAttribute(k, attrs[k]);
@@ -12,7 +12,27 @@
     return e;
   };
   const clear = (node) => { while (node.firstChild) node.removeChild(node.firstChild); };
+  const genColor = (i) => `hsl(${Math.round((i * 137.508) % 360)}, ${i % 2 ? 42 : 52}%, ${[38, 48, 56][i % 3]}%)`;
+  const niceStep = (maxV) => {
+    const steps = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000];
+    return steps.find((s) => maxV / s <= 5) || 1000;
+  };
 
+  // Tooltip helper
+  const tip = $('ch-tip');
+  function showTip(html, ev) {
+    tip.innerHTML = html;
+    tip.style.display = 'block';
+    const r = tip.getBoundingClientRect();
+    let x = ev.clientX + 14, y = ev.clientY + 14;
+    if (x + r.width > window.innerWidth - 8) x = ev.clientX - r.width - 14;
+    if (y + r.height > window.innerHeight - 8) y = ev.clientY - r.height - 14;
+    tip.style.left = `${Math.max(8, x)}px`;
+    tip.style.top = `${Math.max(8, y)}px`;
+  }
+  const hideTip = () => { tip.style.display = 'none'; };
+
+  // Load JSON from repo root
   const [geomData, dateData, flightData] = await Promise.all([
     fetch('counties_geom.json').then((r) => r.json()),
     fetch('counties_dates.json').then((r) => r.json()),
@@ -26,6 +46,7 @@
   function switchTab(name) {
     document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === name));
     document.querySelectorAll('.tab-panel').forEach((p) => p.classList.toggle('active', p.id === `tab-${name}`));
+    if (name === 'summary') setTimeout(drawSummaryYear, 30);
     if (name === 'counties' && countyMap) setTimeout(() => { countyMap.invalidateSize(); drawCountyStates(); }, 50);
     if (name === 'flights' && flightMap) setTimeout(() => { flightMap.invalidateSize(); renderFlights(); }, 50);
   }
@@ -52,6 +73,11 @@
     }
     return -1;
   };
+  const firstCountyYear = (rec) => {
+    let minYM = Infinity;
+    LEVELS.forEach((L) => { if (rec[L.key] != null && rec[L.key] < minYM) minYM = rec[L.key]; });
+    return minYM === Infinity ? null : Math.floor(minYM / 100);
+  };
 
   let cIdx = STEPS.length - 1, cTimer = null, cMetric = 'c';
   countyMap = L.map('county-map', { preferCanvas: true, minZoom: 4, maxBounds: [[20, -170], [55, -57]] }).setView([39.5, -96], 4);
@@ -61,7 +87,7 @@
     style: (f) => {
       const rec = C_MAP[f.properties.id];
       const lv = rec ? cLevel(rec, STEPS[cIdx].ym) : -1;
-      return lv < 0 ? { fillOpacity: 0, opacity: 0, weight: 0 } : { fillColor: LEVELS[lv].color, fillOpacity: 0.8, color: '#5b6475', weight: 0.5 };
+      return lv < 0 ? { fillOpacity: 0, opacity: 0, weight: 0 } : { fillColor: LEVELS[lv].color, fillOpacity: 0.82, color: '#5b6475', weight: 0.45 };
     },
     onEachFeature: (f, layer) => {
       const rec = C_MAP[f.properties.id];
@@ -74,7 +100,7 @@
                `<div><b>Population:</b> ${nf(rec.p)}</div>`;
       }, { sticky: true });
     }
- }).addTo(countyMap);
+  }).addTo(countyMap);
 
   $('c-slider').max = STEPS.length - 1;
   $('c-slider').value = cIdx;
@@ -89,7 +115,7 @@
     countyLayer.setStyle((f) => {
       const rec = C_MAP[f.properties.id];
       const lv = rec ? cLevel(rec, ym) : -1;
-      return lv < 0 ? { fillOpacity: 0, opacity: 0, weight: 0 } : { fillColor: LEVELS[lv].color, fillOpacity: 0.8, color: '#5b6475', weight: 0.5 };
+      return lv < 0 ? { fillOpacity: 0, opacity: 0, weight: 0 } : { fillColor: LEVELS[lv].color, fillOpacity: 0.82, color: '#5b6475', weight: 0.45 };
     });
     const counts = LEVELS.map(() => 0);
     let vis = 0, pop = 0;
@@ -107,6 +133,7 @@
 
   function drawCountyStates() {
     const svg = $('ch-c-states'); clear(svg);
+    const W = svg.parentNode.clientWidth || 960;
     const ym = STEPS[cIdx].ym, bySt = {};
     allCounties.forEach((r) => {
       const s = bySt[r.st] || (bySt[r.st] = { tot: 0, vis: 0, lv: LEVELS.map(() => 0) });
@@ -117,31 +144,45 @@
     });
     const rows = Object.keys(bySt).map((st) => ({ st, pct: bySt[st].vis / bySt[st].tot * 100, ...bySt[st] }))
       .sort((a, b) => b.pct - a.pct || (a.st < b.st ? -1 : 1));
-    const W = svg.parentNode.clientWidth || 900, rowH = 22, m = { l: 140, r: 50, t: 10, b: 10 }, iw = W - m.l - m.r;
-    svg.setAttribute('width', W); svg.setAttribute('height', m.t + m.b + rows.length * rowH);
+    const rowH = 22, m = { l: W < 560 ? 110 : 145, r: 52, t: 22, b: 8 }, iw = W - m.l - m.r;
+    const H = m.t + m.b + rows.length * rowH;
+    svg.setAttribute('width', W); svg.setAttribute('height', H); svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+
+    [0, 25, 50, 75, 100].forEach((v) => {
+      const x = m.l + (v / 100) * iw;
+      el('line', { x1: x, x2: x, y1: m.t - 4, y2: H - m.b, stroke: '#e8e7e2' }, svg);
+      el('text', { x, y: m.t - 8, 'text-anchor': 'middle' }, svg).textContent = `${v}%`;
+    });
     rows.forEach((r, i) => {
       const y = m.t + i * rowH;
-      el('text', { x: m.l - 8, y: y + 15, 'text-anchor': 'end' }, svg).textContent = r.st;
+      const bg = el('rect', { x: 0, y, width: W, height: rowH, fill: 'none' }, svg);
+      el('text', { x: m.l - 10, y: y + 15, 'text-anchor': 'end', class: 'lbl' }, svg).textContent = r.st;
       let x = m.l;
       r.lv.forEach((v, k) => {
         const w = (v / r.tot) * iw;
-        if (w > 0) { el('rect', { x, y: y + 4, width: w, height: 14, fill: LEVELS[k].color }, svg); x += w; }
+        if (w > 0) { el('rect', { x, y: y + 5, width: w, height: 12, fill: LEVELS[k].color }, svg); x += w; }
       });
-      el('text', { x: x + 6, y: y + 15 }, svg).textContent = `${r.pct.toFixed(1)}%`;
+      el('text', { x: x + 6, y: y + 15, class: 'lbl' }, svg).textContent = `${r.pct.toFixed(1)}%`;
       const hit = el('rect', { x: 0, y, width: W, height: rowH, fill: 'transparent', style: 'cursor:pointer' }, svg);
+      hit.addEventListener('mouseenter', () => bg.setAttribute('fill', '#f4f3ee'));
+      hit.addEventListener('mouseleave', () => { bg.setAttribute('fill', 'none'); hideTip(); });
+      hit.addEventListener('mousemove', (ev) => {
+        showTip(`<div class="tip-title">${esc(r.st)}</div><div><b>${r.pct.toFixed(1)}%</b> (${nf(r.vis)} of ${nf(r.tot)} ${cMetric === 'c' ? 'counties' : 'people'})</div>`, ev);
+      });
       hit.addEventListener('click', () => {
+        hideTip();
         if (BOUNDS[r.st]) countyMap.fitBounds(BOUNDS[r.st], { padding: [20, 20] });
         $('county-map').scrollIntoView({ behavior: 'smooth' });
       });
     });
   }
 
-  $('c-slider').addEventListener('input', (e) => { clearInterval(cTimer); cTimer = null; $('c-play').innerHTML = '▶'; updateCounties(+e.target.value); });
+  $('c-slider').addEventListener('input', (e) => { clearInterval(cTimer); cTimer = null; $('c-play').innerHTML = '&#9654;'; updateCounties(+e.target.value); });
   $('c-play').addEventListener('click', () => {
-    if (cTimer) { clearInterval(cTimer); cTimer = null; $('c-play').innerHTML = '▶'; return; }
+    if (cTimer) { clearInterval(cTimer); cTimer = null; $('c-play').innerHTML = '&#9654;'; return; }
     if (cIdx >= STEPS.length - 1) updateCounties(0);
-    $('c-play').innerHTML = '❚❚';
-    cTimer = setInterval(() => { if (cIdx >= STEPS.length - 1) { clearInterval(cTimer); cTimer = null; $('c-play').innerHTML = '▶'; return; } updateCounties(cIdx + 1); }, 90);
+    $('c-play').innerHTML = '&#10074;&#10074;';
+    cTimer = setInterval(() => { if (cIdx >= STEPS.length - 1) { clearInterval(cTimer); cTimer = null; $('c-play').innerHTML = '&#9654;'; return; } updateCounties(cIdx + 1); }, 90);
   });
   document.querySelectorAll('#c-metric button').forEach((b) => b.addEventListener('click', () => {
     cMetric = b.dataset.m;
@@ -174,6 +215,62 @@
     f[0] >= fState.y1 && f[0] <= fState.y2 && (!fState.air || f[1] === fState.air) && (!fState.apt || f[2] === fState.apt || f[3] === fState.apt)
   );
 
+  function drawFlightYear(FL) {
+    const svg = $('ch-f-year'); clear(svg);
+    const YEARS = [];
+    for (let y = fState.y1; y <= fState.y2; y++) YEARS.push(y);
+
+    const tot = {}, cell = {};
+    FL.forEach((f) => {
+      const k = fMode === 'airline' ? f[1] : (AP[f[2]]?.l || f[2]);
+      tot[k] = (tot[k] || 0) + 1;
+      (cell[k] || (cell[k] = {}))[f[0]] = ((cell[k] || {})[f[0]] || 0) + 1;
+    });
+    const names = Object.keys(tot).sort((a, b) => tot[b] - tot[a] || (a < b ? -1 : 1));
+    const big = names.filter((n) => tot[n] > 1), small = names.filter((n) => tot[n] <= 1);
+    const series = big.map((n, i) => ({
+      name: n,
+      color: fMode === 'airline' ? (AC[n] || genColor(i)) : genColor(i),
+      vals: YEARS.map((y) => cell[n][y] || 0),
+    }));
+    if (small.length) {
+      series.push({ name: 'Other', color: '#a8a7a1', vals: YEARS.map((y) => small.reduce((a, n) => a + (cell[n][y] || 0), 0)) });
+    }
+    $('lg-year').innerHTML = series.map((s) => `<span><i style="background:${s.color}"></i>${esc(s.name)}</span>`).join('');
+
+    const W = svg.parentNode.clientWidth || 960, H = 300, m = { l: 38, r: 12, t: 18, b: 28 };
+    const iw = W - m.l - m.r, ih = H - m.t - m.b;
+    svg.setAttribute('width', W); svg.setAttribute('height', H); svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+
+    const tots = YEARS.map((_, i) => series.reduce((a, s) => a + s.vals[i], 0));
+    const maxV = Math.max(1, ...tots), step = niceStep(maxV), top = Math.max(step, Math.ceil(maxV / step) * step);
+    const band = iw / YEARS.length, bw = Math.min(44, band * 0.72);
+    const X = (i) => m.l + band * (i + 0.5);
+    const Y = (v) => m.t + ih - (v / top) * ih;
+
+    for (let v = 0; v <= top; v += step) {
+      el('line', { x1: m.l, x2: W - m.r, y1: Y(v), y2: Y(v), stroke: '#e8e7e2' }, svg);
+      el('text', { x: m.l - 8, y: Y(v) + 4, 'text-anchor': 'end' }, svg).textContent = v;
+    }
+    const every = band >= 32 ? 1 : (band >= 18 ? 2 : 4);
+    YEARS.forEach((y, i) => {
+      if (i % every === 0) el('text', { x: X(i), y: H - 8, 'text-anchor': 'middle' }, svg).textContent = y;
+      let acc = 0;
+      series.forEach((s) => {
+        const v = s.vals[i]; if (!v) return;
+        const r = el('rect', { x: X(i) - bw / 2, y: Y(acc + v), width: bw, height: Y(acc) - Y(acc + v), fill: s.color, stroke: '#fcfcfa', 'stroke-width': 0.6 }, svg);
+        acc += v;
+        r.addEventListener('mousemove', (ev) => {
+          const rows = series.filter((x) => x.vals[i] > 0).sort((a, b) => b.vals[i] - a.vals[i])
+            .map((x) => `<div class="tip-row"><span><span class="dot" style="background:${x.color}"></span>${esc(x.name)}</span><b>${x.vals[i]}</b></div>`).join('');
+          showTip(`<div class="tip-title">${y} — ${tots[i]} flights</div>${rows}`, ev);
+        });
+        r.addEventListener('mouseleave', hideTip);
+      });
+      if (band >= 26 && tots[i]) el('text', { x: X(i), y: Y(tots[i]) - 5, 'text-anchor': 'middle' }, svg).textContent = tots[i];
+    });
+  }
+
   function renderFlights() {
     const FL = filteredFlights();
     const miles = FL.reduce((a, f) => a + (ARCS[`${f[6]}|${f[7]}`]?.m || 0), 0);
@@ -198,11 +295,13 @@
     });
     Object.entries(visits).forEach(([code, n]) => {
       const a = AP[code]; if (!a) return;
-      L.circleMarker([a.lat, a.lon], { radius: Math.min(10, 3.5 + 1.2 * Math.log1p(n)), color: '#fff', weight: 1.5, fillColor: fState.apt === code ? '#4169e1' : '#111', fillOpacity: 0.95 })
+      L.circleMarker([a.lat, a.lon], { radius: Math.min(10, 3.5 + 1.2 * Math.log1p(n)), color: '#fff', weight: 1.5, fillColor: fState.apt === code ? '#1b4b8a' : '#161614', fillOpacity: 0.95 })
         .bindTooltip(`<b>${esc(a.n)} (${code})</b><br>${esc(a.c)} · ${n} visits`)
         .on('click', () => { fState.apt = fState.apt === code ? '' : code; $('flt-apt').value = fState.apt; renderFlights(); })
         .addTo(airportLayer);
     });
+
+    drawFlightYear(FL);
 
     // Top table under Flights by year
     const cnt = {};
@@ -268,7 +367,49 @@
     ['Miles Flown', nf(totalMiles), `Since ${yMin}`],
   ].map(([l, v, s]) => `<div class="kpi"><div class="kpi-l">${l}</div><div class="kpi-v">${v}</div><div class="kpi-s">${s}</div></div>`).join('');
 
-  // Top 5 states & routes on Summary
+  function drawSummaryYear() {
+    const svg = $('ch-sum-year'); clear(svg);
+    const startY = Math.max(dateData.baselineYear + 1, yMin);
+    const YEARS = [];
+    for (let y = startY; y <= Math.max(yMax, now.getFullYear()); y++) YEARS.push(y);
+
+    const flByY = {}, ctByY = {};
+    F.forEach((f) => { flByY[f[0]] = (flByY[f[0]] || 0) + 1; });
+    allCounties.forEach((r) => { const fy = firstCountyYear(r); if (fy && fy >= startY) ctByY[fy] = (ctByY[fy] || 0) + 1; });
+
+    const W = svg.parentNode.clientWidth || 960, H = 260, m = { l: 38, r: 12, t: 20, b: 28 };
+    const iw = W - m.l - m.r, ih = H - m.t - m.b;
+    svg.setAttribute('width', W); svg.setAttribute('height', H); svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+
+    const maxV = Math.max(1, ...YEARS.map((y) => Math.max(flByY[y] || 0, ctByY[y] || 0)));
+    const step = niceStep(maxV), top = Math.max(step, Math.ceil(maxV / step) * step);
+    const band = iw / YEARS.length, bw = Math.min(20, band * 0.36);
+    const X = (i) => m.l + band * (i + 0.5);
+    const Y = (v) => m.t + ih - (v / top) * ih;
+
+    for (let v = 0; v <= top; v += step) {
+      el('line', { x1: m.l, x2: W - m.r, y1: Y(v), y2: Y(v), stroke: '#e8e7e2' }, svg);
+      el('text', { x: m.l - 8, y: Y(v) + 4, 'text-anchor': 'end' }, svg).textContent = v;
+    }
+    // Inline legend top-right
+    el('rect', { x: W - 180, y: 2, width: 10, height: 10, fill: '#161614' }, svg);
+    el('text', { x: W - 166, y: 11 }, svg).textContent = 'Flights';
+    el('rect', { x: W - 110, y: 2, width: 10, height: 10, fill: '#6bc3e6' }, svg);
+    el('text', { x: W - 96, y: 11 }, svg).textContent = 'New counties';
+
+    YEARS.forEach((y, i) => {
+      el('text', { x: X(i), y: H - 8, 'text-anchor': 'middle' }, svg).textContent = y;
+      const fl = flByY[y] || 0, ct = ctByY[y] || 0;
+      const r1 = el('rect', { x: X(i) - bw - 1, y: Y(fl), width: bw, height: ih - (Y(fl) - m.t), fill: '#161614' }, svg);
+      const r2 = el('rect', { x: X(i) + 1, y: Y(ct), width: bw, height: ih - (Y(ct) - m.t), fill: '#6bc3e6' }, svg);
+      [r1, r2].forEach((r) => {
+        r.addEventListener('mousemove', (ev) => showTip(`<div class="tip-title">${y}</div><div><b>${fl}</b> flights · <b>${ct}</b> new counties</div>`, ev));
+        r.addEventListener('mouseleave', hideTip);
+      });
+    });
+  }
+  drawSummaryYear();
+
   const stPct = {};
   allCounties.forEach((r) => {
     const s = stPct[r.st] || (stPct[r.st] = { tot: 0, vis: 0 });
@@ -283,4 +424,10 @@
   F.forEach((f) => { const k = `${f[6]} – ${f[7]}`; topRts[k] = (topRts[k] || 0) + 1; });
   $('sum-routes').innerHTML = '<tbody>' + Object.entries(topRts).sort((a, b) => b[1] - a[1]).slice(0, 5)
     .map(([k, n], i) => `<tr><td class="rk">${i + 1}</td><td><b>${k}</b></td><td>${n} flights</td></tr>`).join('') + '</tbody>';
+
+  let rt = null;
+  window.addEventListener('resize', () => {
+    clearTimeout(rt);
+    rt = setTimeout(() => { drawSummaryYear(); drawCountyStates(); renderFlights(); }, 150);
+  });
 })();
