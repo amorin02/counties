@@ -42,11 +42,11 @@
   $('updated').textContent = `Updated ${dateData.updated}`;
 
   // ---- Tab switching ----
-  let countyMap = null, flightMap = null;
+  let sumMap = null, countyMap = null, flightMap = null;
   function switchTab(name) {
     document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === name));
     document.querySelectorAll('.tab-panel').forEach((p) => p.classList.toggle('active', p.id === `tab-${name}`));
-    if (name === 'summary') setTimeout(drawSummaryYear, 30);
+    if (name === 'summary') setTimeout(() => { if (sumMap) sumMap.invalidateSize(); drawSummaryYear(); }, 30);
     if (name === 'counties' && countyMap) {
       setTimeout(() => { countyMap.invalidateSize(); drawCountyTime(); drawCountyStates(); }, 50);
     }
@@ -115,7 +115,6 @@
   const allCounties = Object.values(C_MAP);
   const totalPop = allCounties.reduce((a, r) => a + r.p, 0);
 
-  // Precompute cumulative counts/population per timeline step for the area chart
   const cByStep = STEPS.map((st) => {
     const rec = { c: LEVELS.map(() => 0), p: LEVELS.map(() => 0) };
     allCounties.forEach((r) => {
@@ -408,7 +407,6 @@
 
     drawFlightYear(FL);
 
-    // Top table under Flights by year
     const cnt = {};
     FL.forEach((f) => { const k = fMode === 'airline' ? f[1] : (AP[f[2]]?.l || f[2]); cnt[k] = (cnt[k] || 0) + 1; });
     const rows = Object.entries(cnt).sort((a, b) => b[1] - a[1]);
@@ -418,7 +416,6 @@
     $('f-top-more').style.display = rows.length > 10 ? 'block' : 'none';
     $('f-top-more').textContent = rows.length > fTopShown ? `Show more (${rows.length - fTopShown} left)` : 'Show fewer';
 
-    // Routes table
     const rMap = {};
     FL.forEach((f) => {
       const a = rtMode === 'airport' ? f[6] : (AP[f[6]]?.l || f[6]);
@@ -467,12 +464,89 @@
   const visCounties = allCounties.filter((r) => cLevel(r, latestYM) >= 0);
   const visStates = new Set(visCounties.map((r) => r.st)).size;
   const totalMiles = F.reduce((a, f) => a + (ARCS[`${f[6]}|${f[7]}`]?.m || 0), 0);
+
+  // Per-state all-time summary (highest status + county/pop shares)
+  const stInfo = {};
+  allCounties.forEach((r) => {
+    const s = stInfo[r.st] || (stInfo[r.st] = { tot: 0, vis: 0, popTot: 0, popVis: 0, best: 99 });
+    s.tot++; s.popTot += r.p;
+    const lv = cLevel(r, latestYM);
+    if (lv >= 0) {
+      s.vis++; s.popVis += r.p;
+      if (lv < s.best) s.best = lv;
+    }
+  });
+
   $('sum-kpis').innerHTML = [
     ['U.S. Counties', nf(visCounties.length), `${(visCounties.length / allCounties.length * 100).toFixed(1)}% of ${nf(allCounties.length)}`],
     ['U.S. Population', `${(visCounties.reduce((a, r) => a + r.p, 0) / totalPop * 100).toFixed(1)}%`, `${visStates} states reached`],
     ['Total Flights', nf(F.length), `${Object.keys(AP).length} airports · ${Object.keys(AC).length} airlines`],
     ['Miles Flown', nf(totalMiles), `Since ${yMin}`],
   ].map(([l, v, s]) => `<div class="kpi"><div class="kpi-l">${l}</div><div class="kpi-v">${v}</div><div class="kpi-s">${s}</div></div>`).join('');
+
+  // Interactive static-time State Map on Summary
+  if ($('sum-state-map')) {
+    $('sum-state-legend').innerHTML =
+      LEVELS.map((L) => `<span><i style="background:${L.color}"></i>${L.label}</span>`).join('') +
+      '<span><i style="background:#e7e6e0;border:1px solid #ccc"></i>Not visited</span>';
+
+    sumMap = L.map('sum-state-map', {
+      preferCanvas: true,
+      minZoom: 3,
+      maxZoom: 7,
+      scrollWheelZoom: false,
+      maxBounds: [[18, -172], [58, -56]],
+    }).setView([39.2, -96.5], 4);
+    L.tileLayer(TILES, { attribution: ATTR }).addTo(sumMap);
+
+    const stateLayers = {};
+    const stateStyle = (st, hover) => {
+      const s = stInfo[st];
+      const visited = s && s.best < LEVELS.length;
+      const fill = visited ? LEVELS[s.best].color : '#e7e6e0';
+      return {
+        fillColor: fill,
+        color: hover ? '#161614' : fill,
+        weight: hover ? 1.2 : 0.6,
+        opacity: hover ? 0.9 : 1,
+        fillOpacity: visited ? (hover ? 0.96 : 0.84) : (hover ? 0.85 : 0.6),
+      };
+    };
+
+    L.geoJSON(geomData.geo, {
+      style: (f) => {
+        const rec = C_MAP[f.properties.id];
+        return rec ? stateStyle(rec.st, false) : { fillOpacity: 0, opacity: 0, weight: 0 };
+      },
+      onEachFeature: (f, layer) => {
+        const rec = C_MAP[f.properties.id];
+        if (!rec) return;
+        const st = rec.st;
+        (stateLayers[st] || (stateLayers[st] = [])).push(layer);
+
+        layer.on('mouseover', () => {
+          stateLayers[st].forEach((l) => l.setStyle(stateStyle(st, true)));
+        });
+        layer.on('mouseout', () => {
+          stateLayers[st].forEach((l) => l.setStyle(stateStyle(st, false)));
+        });
+        layer.on('click', () => {
+          switchTab('counties');
+          if (BOUNDS[st]) setTimeout(() => countyMap.fitBounds(BOUNDS[st], { padding: [20, 20] }), 80);
+        });
+        layer.bindTooltip(() => {
+          const s = stInfo[st];
+          const status = s.best < LEVELS.length
+            ? `<span class="dot" style="background:${LEVELS[s.best].color}"></span>${LEVELS[s.best].label}`
+            : 'Not visited';
+          return `<div class="tip-title">${esc(st)}</div>` +
+                 `<div><b>Status:</b> ${status}</div>` +
+                 `<div><b>Counties:</b> ${nf(s.vis)} of ${nf(s.tot)} (${(s.vis / s.tot * 100).toFixed(1)}%)</div>` +
+                 `<div><b>Population:</b> ${(s.popVis / s.popTot * 100).toFixed(1)}%</div>`;
+        }, { sticky: true });
+      },
+    }).addTo(sumMap);
+  }
 
   function drawSummaryYear() {
     const svg = $('ch-sum-year'); clear(svg);
@@ -516,12 +590,7 @@
   }
   drawSummaryYear();
 
-  const stPct = {};
-  allCounties.forEach((r) => {
-    const s = stPct[r.st] || (stPct[r.st] = { tot: 0, vis: 0 });
-    s.tot++; if (cLevel(r, latestYM) >= 0) s.vis++;
-  });
-  $('sum-states').innerHTML = '<tbody>' + Object.entries(stPct)
+  $('sum-states').innerHTML = '<tbody>' + Object.entries(stInfo)
     .map(([st, s]) => [st, s.vis / s.tot * 100, s.vis, s.tot])
     .sort((a, b) => b[1] - a[1]).slice(0, 5)
     .map(([st, pct, v, t], i) => `<tr><td class="rk">${i + 1}</td><td><b>${st}</b></td><td>${v} / ${t} (${pct.toFixed(1)}%)</td></tr>`).join('') + '</tbody>';
