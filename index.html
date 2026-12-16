@@ -9,7 +9,6 @@
 </head>
 <body>
   <header id="topbar">
-    <div class="brand">Travel Log</div>
     <nav class="seg" id="tabs">
       <button data-tab="summary" class="on">Summary</button>
       <button data-tab="counties">Counties</button>
@@ -20,41 +19,19 @@
 
   <!-- ==================== SUMMARY TAB ==================== -->
   <main id="tab-summary" class="tab-panel active">
-    <div class="wrap">
-      <div class="kpis" id="sum-kpis"></div>
-
-      <div class="card">
-        <div class="card-head">
-          <h3>States reached</h3>
-          <div class="chips" id="sum-state-legend" style="margin:0"></div>
+    <div class="sum-wrap">
+      <div class="sum-row">
+        <div class="sum-text" id="sum-counties-text"></div>
+        <div class="sum-map-box">
+          <div id="sum-county-map" class="sum-map"></div>
         </div>
-        <div class="hint">Highest status reached · hover for details · click a state to open it on the County Map</div>
-        <div id="sum-state-map" style="height:430px;width:100%;border:1px solid var(--rule);background:#f2f2ef"></div>
       </div>
 
-      <div class="card">
-        <div class="card-head">
-          <h3>Activity by year</h3>
-          <div class="hint">Flights taken vs. new U.S. counties reached</div>
+      <div class="sum-row">
+        <div class="sum-map-box">
+          <div id="sum-flight-map" class="sum-map"></div>
         </div>
-        <div class="svgbox"><svg id="ch-sum-year" class="ch-svg"></svg></div>
-      </div>
-
-      <div class="two-col">
-        <div class="card">
-          <div class="card-head">
-            <h3>Top states</h3>
-            <button class="link-btn" data-jump="counties">Open County Map →</button>
-          </div>
-          <table class="rt-table" id="sum-states"></table>
-        </div>
-        <div class="card">
-          <div class="card-head">
-            <h3>Top routes</h3>
-            <button class="link-btn" data-jump="flights">Open Flight Map →</button>
-          </div>
-          <table class="rt-table" id="sum-routes"></table>
-        </div>
+        <div class="sum-text" id="sum-flights-text"></div>
       </div>
     </div>
   </main>
@@ -79,7 +56,6 @@
             <button data-m="p">Population</button>
           </div>
         </div>
-        <div class="hint">Hover for detail · click a month to move the map</div>
         <div class="svgbox"><svg id="ch-c-time" class="ch-svg"></svg></div>
       </div>
 
@@ -87,7 +63,6 @@
         <div class="card-head">
           <h3 id="c-states-title">Share of counties reached, by state</h3>
         </div>
-        <div class="hint">Click a state to zoom the map to it</div>
         <div class="svgbox"><svg id="ch-c-states" class="ch-svg"></svg></div>
       </div>
     </div>
