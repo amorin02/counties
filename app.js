@@ -114,7 +114,7 @@
     zoomSnap: 0.25,
     minZoom: 3,
     maxBounds: [[18, -172], [72, -62]],
-  }).fitBounds(LOWER_48, { padding: [10, 10] });
+  }).setView([38.5, -96.5], 4);
   L.tileLayer(TILES, { attribution: ATTR }).addTo(countyMap);
 
   const countyLayer = L.geoJSON(geomData.geo, {
@@ -554,7 +554,8 @@
       maxZoom: 6,
       scrollWheelZoom: false,
       maxBounds: [[18, -172], [72, -62]],
-    }).fitBounds(LOWER_48, { padding: [6, 6] });
+    }).setView([38.5, -96.5], 4);
+    if ($('sum-state-map').clientWidth > 0) sumMap.fitBounds(LOWER_48, { padding: [6, 6] });
     L.tileLayer(TILES, { attribution: ATTR }).addTo(sumMap);
 
     if (statesGeom) {
