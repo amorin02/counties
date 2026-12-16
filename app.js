@@ -1,10 +1,10 @@
 (async function () {
   const TILES = 'https://a.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png?key=cb1_29jn_1_8d2900ea2e749aa56f2aff9c';
-  const ATTR = 'Maps &copy; Carto, Data &copy; OpenStreetMap contributors';
+  const ATTR = 'Maps © Carto, Data © OpenStreetMap contributors';
   const SVGNS = 'http://www.w3.org/2000/svg';
   const $ = (id) => document.getElementById(id);
   const nf = (n) => n.toLocaleString();
-  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&', '<': '<', '>': '>', '"': '"' }[c]));
   const el = (tag, attrs, parent) => {
     const e = document.createElementNS(SVGNS, tag);
     for (const k in attrs) e.setAttribute(k, attrs[k]);
@@ -18,7 +18,7 @@
     return steps.find((s) => maxV / s <= 5) || 1000;
   };
 
-  // Tooltip helper
+  // ---- Tooltip ----
   const tip = $('ch-tip');
   function showTip(html, ev) {
     tip.innerHTML = html;
@@ -32,7 +32,7 @@
   }
   const hideTip = () => { tip.style.display = 'none'; };
 
-  // Load JSON from repo root
+  // ---- Load JSON from repo root ----
   const [geomData, dateData, flightData] = await Promise.all([
     fetch('counties_geom.json').then((r) => r.json()),
     fetch('counties_dates.json').then((r) => r.json()),
@@ -47,13 +47,19 @@
     document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === name));
     document.querySelectorAll('.tab-panel').forEach((p) => p.classList.toggle('active', p.id === `tab-${name}`));
     if (name === 'summary') setTimeout(drawSummaryYear, 30);
-    if (name === 'counties' && countyMap) setTimeout(() => { countyMap.invalidateSize(); drawCountyStates(); }, 50);
-    if (name === 'flights' && flightMap) setTimeout(() => { flightMap.invalidateSize(); renderFlights(); }, 50);
+    if (name === 'counties' && countyMap) {
+      setTimeout(() => { countyMap.invalidateSize(); drawCountyTime(); drawCountyStates(); }, 50);
+    }
+    if (name === 'flights' && flightMap) {
+      setTimeout(() => { flightMap.invalidateSize(); renderFlights(); }, 50);
+    }
   }
   document.querySelectorAll('#tabs button').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
   document.querySelectorAll('[data-jump]').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.jump)));
 
-  // ---- Counties core ----
+  // =========================================================================
+  // COUNTIES
+  // =========================================================================
   const LEVELS = dateData.levels;
   const C_MAP = dateData.counties;
   const BOUNDS = geomData.bounds;
@@ -109,26 +115,94 @@
   const allCounties = Object.values(C_MAP);
   const totalPop = allCounties.reduce((a, r) => a + r.p, 0);
 
-  function updateCounties(i) {
-    cIdx = i;
-    const ym = STEPS[i].ym;
-    countyLayer.setStyle((f) => {
-      const rec = C_MAP[f.properties.id];
-      const lv = rec ? cLevel(rec, ym) : -1;
-      return lv < 0 ? { fillOpacity: 0, opacity: 0, weight: 0 } : { fillColor: LEVELS[lv].color, fillOpacity: 0.82, color: '#5b6475', weight: 0.45 };
-    });
-    const counts = LEVELS.map(() => 0);
-    let vis = 0, pop = 0;
+  // Precompute cumulative counts/population per timeline step for the area chart
+  const cByStep = STEPS.map((st) => {
+    const rec = { c: LEVELS.map(() => 0), p: LEVELS.map(() => 0) };
     allCounties.forEach((r) => {
-      const lv = cLevel(r, ym);
-      if (lv >= 0) { counts[lv]++; vis++; pop += r.p; }
+      const lv = cLevel(r, st.ym);
+      if (lv >= 0) { rec.c[lv]++; rec.p[lv] += r.p; }
     });
-    $('c-yr').textContent = STEPS[i].label;
-    $('c-slider').value = i;
-    $('c-count').textContent = `${nf(vis)} of ${nf(allCounties.length)} counties (${(vis / allCounties.length * 100).toFixed(1)}%)`;
-    $('c-pop').textContent = `${(pop / totalPop * 100).toFixed(1)}% of U.S. population`;
-    counts.forEach((c, k) => { $(`clg-${k}`).textContent = nf(c); });
-    drawCountyStates();
+    return rec;
+  });
+
+  let cSelLine = null, cTimeX = null;
+  function placeCountySel() {
+    if (!cSelLine || !cTimeX) return;
+    const x = cTimeX(cIdx);
+    cSelLine.setAttribute('x1', x);
+    cSelLine.setAttribute('x2', x);
+  }
+
+  function drawCountyTime() {
+    const svg = $('ch-c-time');
+    if (!svg) return;
+    clear(svg);
+    const W = svg.parentNode.clientWidth || 960, H = 300, m = { l: 44, r: 14, t: 14, b: 28 };
+    const iw = W - m.l - m.r, ih = H - m.t - m.b, n = STEPS.length;
+    svg.setAttribute('width', W); svg.setAttribute('height', H); svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+
+    const natTot = cMetric === 'c' ? allCounties.length : totalPop;
+    const data = cByStep.map((rec) => rec[cMetric].map((v) => (natTot ? (v / natTot) * 100 : 0)));
+    const tops = data.map((row) => row.reduce((a, b) => a + b, 0));
+    const maxV = Math.max(1, ...tops), step = niceStep(maxV), top = Math.max(step, Math.ceil(maxV / step) * step);
+    const X = (i) => m.l + (n > 1 ? i / (n - 1) : 0) * iw;
+    const Y = (v) => m.t + ih - (v / top) * ih;
+    cTimeX = X;
+
+    for (let v = 0; v <= top + 1e-9; v += step) {
+      el('line', { x1: m.l, x2: W - m.r, y1: Y(v), y2: Y(v), stroke: '#e8e7e2' }, svg);
+      el('text', { x: m.l - 8, y: Y(v) + 4, 'text-anchor': 'end' }, svg).textContent = `${v}%`;
+    }
+    const every = W < 520 ? 4 : 2;
+    let shown = 0;
+    STEPS.forEach((st, i) => {
+      const lbl = i === 0 ? `\u2264${dateData.baselineYear}` : (st.ym % 100 === 1 ? String(Math.floor(st.ym / 100)) : null);
+      if (lbl && shown++ % every === 0) el('text', { x: X(i), y: H - 8, 'text-anchor': 'middle' }, svg).textContent = lbl;
+    });
+
+    let lower = data.map(() => 0);
+    LEVELS.forEach((L, k) => {
+      const upper = lower.map((lo, j) => lo + data[j][k]);
+      let d = `M${X(0)},${Y(upper[0])}`;
+      for (let i = 1; i < n; i++) d += `L${X(i)},${Y(upper[i])}`;
+      for (let i = n - 1; i >= 0; i--) d += `L${X(i)},${Y(lower[i])}`;
+      el('path', { d: `${d}Z`, fill: L.color, 'fill-opacity': 0.9, stroke: '#fcfcfa', 'stroke-width': 0.5 }, svg);
+      lower = upper;
+    });
+
+    let edge = `M${X(0)},${Y(tops[0])}`;
+    for (let i = 1; i < n; i++) edge += `L${X(i)},${Y(tops[i])}`;
+    el('path', { d: edge, fill: 'none', stroke: '#161614', 'stroke-width': 1.3 }, svg);
+
+    cSelLine = el('line', { y1: m.t, y2: m.t + ih, stroke: '#161614', 'stroke-width': 1.2, 'stroke-dasharray': '4 3' }, svg);
+    placeCountySel();
+
+    const guide = el('line', { y1: m.t, y2: m.t + ih, stroke: '#161614', 'stroke-opacity': 0.35, visibility: 'hidden' }, svg);
+    const dot = el('circle', { r: 4, fill: '#fff', stroke: '#161614', 'stroke-width': 1.8, visibility: 'hidden' }, svg);
+    const hit = el('rect', { x: m.l, y: m.t, width: iw, height: ih, fill: 'transparent', style: 'cursor:pointer' }, svg);
+
+    const idxAt = (ev) => {
+      const r = svg.getBoundingClientRect();
+      const vx = (ev.clientX - r.left) * (W / (r.width || W));
+      return Math.max(0, Math.min(n - 1, Math.round(((vx - m.l) / iw) * (n - 1))));
+    };
+    hit.addEventListener('mousemove', (ev) => {
+      const j = idxAt(ev), rec = cByStep[j], sh = data[j];
+      guide.setAttribute('x1', X(j)); guide.setAttribute('x2', X(j)); guide.setAttribute('visibility', 'visible');
+      dot.setAttribute('cx', X(j)); dot.setAttribute('cy', Y(tops[j])); dot.setAttribute('visibility', 'visible');
+      const rows = LEVELS.map((L, k) =>
+        `<div class="tip-row"><span><span class="dot" style="background:${L.color}"></span>${L.label}</span><span>${sh[k].toFixed(1)}% (${nf(rec[cMetric][k])})</span></div>`
+      ).join('');
+      const totVal = rec[cMetric].reduce((a, b) => a + b, 0);
+      showTip(`<div class="tip-title">${STEPS[j].label}</div><div style="margin-bottom:4px"><b>${tops[j].toFixed(1)}%</b> · ${nf(totVal)} of ${nf(natTot)} ${cMetric === 'c' ? 'counties' : 'people'}</div>${rows}`, ev);
+    });
+    hit.addEventListener('mouseleave', () => {
+      guide.setAttribute('visibility', 'hidden'); dot.setAttribute('visibility', 'hidden'); hideTip();
+    });
+    hit.addEventListener('click', (ev) => {
+      clearInterval(cTimer); cTimer = null; $('c-play').innerHTML = '▶';
+      updateCounties(idxAt(ev));
+    });
   }
 
   function drawCountyStates() {
@@ -177,22 +251,53 @@
     });
   }
 
-  $('c-slider').addEventListener('input', (e) => { clearInterval(cTimer); cTimer = null; $('c-play').innerHTML = '&#9654;'; updateCounties(+e.target.value); });
+  function updateCounties(i) {
+    cIdx = i;
+    const ym = STEPS[i].ym;
+    countyLayer.setStyle((f) => {
+      const rec = C_MAP[f.properties.id];
+      const lv = rec ? cLevel(rec, ym) : -1;
+      return lv < 0 ? { fillOpacity: 0, opacity: 0, weight: 0 } : { fillColor: LEVELS[lv].color, fillOpacity: 0.82, color: '#5b6475', weight: 0.45 };
+    });
+    const counts = LEVELS.map(() => 0);
+    let vis = 0, pop = 0;
+    allCounties.forEach((r) => {
+      const lv = cLevel(r, ym);
+      if (lv >= 0) { counts[lv]++; vis++; pop += r.p; }
+    });
+    $('c-yr').textContent = STEPS[i].label;
+    $('c-slider').value = i;
+    $('c-count').textContent = `${nf(vis)} of ${nf(allCounties.length)} counties (${(vis / allCounties.length * 100).toFixed(1)}%)`;
+    $('c-pop').textContent = `${(pop / totalPop * 100).toFixed(1)}% of U.S. population`;
+    counts.forEach((c, k) => { $(`clg-${k}`).textContent = nf(c); });
+    placeCountySel();
+    drawCountyStates();
+  }
+
+  $('c-slider').addEventListener('input', (e) => { clearInterval(cTimer); cTimer = null; $('c-play').innerHTML = '▶'; updateCounties(+e.target.value); });
   $('c-play').addEventListener('click', () => {
-    if (cTimer) { clearInterval(cTimer); cTimer = null; $('c-play').innerHTML = '&#9654;'; return; }
+    if (cTimer) { clearInterval(cTimer); cTimer = null; $('c-play').innerHTML = '▶'; return; }
     if (cIdx >= STEPS.length - 1) updateCounties(0);
-    $('c-play').innerHTML = '&#10074;&#10074;';
-    cTimer = setInterval(() => { if (cIdx >= STEPS.length - 1) { clearInterval(cTimer); cTimer = null; $('c-play').innerHTML = '&#9654;'; return; } updateCounties(cIdx + 1); }, 90);
+    $('c-play').innerHTML = '❚❚';
+    cTimer = setInterval(() => {
+      if (cIdx >= STEPS.length - 1) { clearInterval(cTimer); cTimer = null; $('c-play').innerHTML = '▶'; return; }
+      updateCounties(cIdx + 1);
+    }, 90);
   });
   document.querySelectorAll('#c-metric button').forEach((b) => b.addEventListener('click', () => {
     cMetric = b.dataset.m;
     document.querySelectorAll('#c-metric button').forEach((x) => x.classList.toggle('on', x === b));
+    if ($('c-time-title')) $('c-time-title').textContent = cMetric === 'c' ? 'Share of counties reached, by year' : 'Share of U.S. population reached, by year';
     $('c-states-title').textContent = cMetric === 'c' ? 'Share of counties reached, by state' : 'Share of population reached, by state';
+    drawCountyTime();
     drawCountyStates();
   }));
   updateCounties(cIdx);
+  drawCountyTime();
 
-  // ---- Flights core ----
+  // =========================================================================
+  // FLIGHTS
+  // =========================================================================
   const F = flightData.flights, ARCS = flightData.arcs, AP = flightData.airports, AC = flightData.airlineColors;
   const yearsAll = [...new Set(F.map((f) => f[0]))].sort((a, b) => a - b);
   const yMin = yearsAll[0], yMax = yearsAll[yearsAll.length - 1];
@@ -355,7 +460,9 @@
   $('rt-more').addEventListener('click', () => { rtShown = rtShown > 15 ? 15 : 50; renderFlights(); });
   renderFlights();
 
-  // ---- Summary tab ----
+  // =========================================================================
+  // SUMMARY
+  // =========================================================================
   const latestYM = STEPS[STEPS.length - 1].ym;
   const visCounties = allCounties.filter((r) => cLevel(r, latestYM) >= 0);
   const visStates = new Set(visCounties.map((r) => r.st)).size;
@@ -391,7 +498,6 @@
       el('line', { x1: m.l, x2: W - m.r, y1: Y(v), y2: Y(v), stroke: '#e8e7e2' }, svg);
       el('text', { x: m.l - 8, y: Y(v) + 4, 'text-anchor': 'end' }, svg).textContent = v;
     }
-    // Inline legend top-right
     el('rect', { x: W - 180, y: 2, width: 10, height: 10, fill: '#161614' }, svg);
     el('text', { x: W - 166, y: 11 }, svg).textContent = 'Flights';
     el('rect', { x: W - 110, y: 2, width: 10, height: 10, fill: '#6bc3e6' }, svg);
@@ -428,6 +534,6 @@
   let rt = null;
   window.addEventListener('resize', () => {
     clearTimeout(rt);
-    rt = setTimeout(() => { drawSummaryYear(); drawCountyStates(); renderFlights(); }, 150);
+    rt = setTimeout(() => { drawSummaryYear(); drawCountyTime(); drawCountyStates(); renderFlights(); }, 150);
   });
 })();
