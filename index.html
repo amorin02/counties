@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Travel Map — Counties & Flights</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header id="topbar">
+    <div class="brand">Travel Log</div>
+    <nav class="seg" id="tabs">
+      <button data-tab="summary" class="on">Summary</button>
+      <button data-tab="counties">Counties</button>
+      <button data-tab="flights">Flights</button>
+    </nav>
+    <div class="updated" id="updated"></div>
+  </header>
+
+  <!-- ==================== SUMMARY TAB ==================== -->
+  <main id="tab-summary" class="tab-panel active">
+    <div class="wrap">
+      <div class="kpis" id="sum-kpis"></div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>Activity by year</h3>
+          <div class="hint">Flights taken vs. new U.S. counties reached</div>
+        </div>
+        <div class="svgbox"><svg id="ch-sum-year" class="ch-svg"></svg></div>
+      </div>
+
+      <div class="two-col">
+        <div class="card">
+          <div class="card-head">
+            <h3>Top states</h3>
+            <button class="link-btn" data-jump="counties">Open County Map →</button>
+          </div>
+          <table class="rt-table" id="sum-states"></table>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <h3>Top routes</h3>
+            <button class="link-btn" data-jump="flights">Open Flight Map →</button>
+          </div>
+          <table class="rt-table" id="sum-routes"></table>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- ==================== COUNTIES TAB ==================== -->
+  <section id="tab-counties" class="tab-panel">
+    <div class="map-shell">
+      <div id="county-map" class="map-canvas"></div>
+      <div id="timeline">
+        <div class="head"><div class="year" id="c-yr"></div><button id="c-play" title="Play">▶</button></div>
+        <input id="c-slider" type="range" min="0" max="0" step="1" value="0" />
+        <div class="stats"><b id="c-count"></b><br><span id="c-pop"></span></div>
+        <div id="c-legend"></div>
+      </div>
+    </div>
+    <div class="wrap">
+      <div class="card">
+        <div class="card-head">
+          <h3 id="c-states-title">Share of counties reached, by state</h3>
+          <div class="seg" id="c-metric">
+            <button data-m="c" class="on">Counties</button>
+            <button data-m="p">Population</button>
+          </div>
+        </div>
+        <div class="hint">Click a state to zoom the map to it</div>
+        <div class="svgbox"><svg id="ch-c-states" class="ch-svg"></svg></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== FLIGHTS TAB ==================== -->
+  <section id="tab-flights" class="tab-panel">
+    <div id="filter-bar">
+      <label>Years <select id="flt-y1"></select> – <select id="flt-y2"></select></label>
+      <label>Airline <select id="flt-air"></select></label>
+      <label>Airport <select id="flt-apt"></select></label>
+      <span id="flt-summary"></span>
+      <button id="flt-reset">Reset</button>
+    </div>
+    <div class="map-shell">
+      <div id="flight-map" class="map-canvas"></div>
+    </div>
+    <div class="wrap">
+      <div class="card">
+        <div class="card-head">
+          <h3>Flights by year</h3>
+          <div class="seg" id="f-mode">
+            <button data-m="airline" class="on">Airline</button>
+            <button data-m="city">Departure city</button>
+          </div>
+        </div>
+        <div class="chips" id="lg-year"></div>
+        <div class="svgbox"><svg id="ch-f-year" class="ch-svg"></svg></div>
+        <div class="year-below">
+          <table class="rt-table" id="f-top-table"></table>
+          <button class="more" id="f-top-more"></button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>Most flown routes</h3>
+          <div class="seg" id="rt-mode">
+            <button data-m="airport" class="on">Airport pairs</button>
+            <button data-m="city">City pairs</button>
+          </div>
+        </div>
+        <table class="rt-table" id="rt-table"></table>
+        <button class="more" id="rt-more"></button>
+      </div>
+    </div>
+  </section>
+
+  <div id="ch-tip"></div>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
