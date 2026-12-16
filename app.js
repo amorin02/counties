@@ -74,7 +74,7 @@
                `<div><b>Population:</b> ${nf(rec.p)}</div>`;
       }, { sticky: true });
     }
-  }).addTo(countyLayer ? countyMap : countyMap);
+ }).addTo(countyMap);
 
   $('c-slider').max = STEPS.length - 1;
   $('c-slider').value = cIdx;
