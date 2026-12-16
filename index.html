@@ -64,11 +64,19 @@
     <div class="wrap">
       <div class="card">
         <div class="card-head">
-          <h3 id="c-states-title">Share of counties reached, by state</h3>
+          <h3 id="c-time-title">Share of counties reached, by year</h3>
           <div class="seg" id="c-metric">
             <button data-m="c" class="on">Counties</button>
             <button data-m="p">Population</button>
           </div>
+        </div>
+        <div class="hint">Hover for detail · click a month to move the map</div>
+        <div class="svgbox"><svg id="ch-c-time" class="ch-svg"></svg></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3 id="c-states-title">Share of counties reached, by state</h3>
         </div>
         <div class="hint">Click a state to zoom the map to it</div>
         <div class="svgbox"><svg id="ch-c-states" class="ch-svg"></svg></div>
