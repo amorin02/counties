@@ -14,9 +14,9 @@
   const clear = (node) => { while (node.firstChild) node.removeChild(node.firstChild); };
 
   const [geomData, dateData, flightData] = await Promise.all([
-    fetch('data/counties_geom.json').then((r) => r.json()),
-    fetch('data/counties_dates.json').then((r) => r.json()),
-    fetch('data/flights.json').then((r) => r.json()),
+    fetch('counties_geom.json').then((r) => r.json()),
+    fetch('counties_dates.json').then((r) => r.json()),
+    fetch('flights.json').then((r) => r.json()),
   ]);
 
   $('updated').textContent = `Updated ${dateData.updated}`;
