@@ -3,12 +3,13 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Travel Map — Counties & Flights</title>
+  <title>Travel Map — Counties &amp; Flights</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
   <header id="topbar">
+    <div class="brand">Travel Log</div>
     <nav class="seg" id="tabs">
       <button data-tab="summary" class="on">Summary</button>
       <button data-tab="counties">Counties</button>
@@ -19,19 +20,42 @@
 
   <!-- ==================== SUMMARY TAB ==================== -->
   <main id="tab-summary" class="tab-panel active">
-    <div class="sum-wrap">
-      <div class="sum-row">
-        <div class="sum-text" id="sum-counties-text"></div>
-        <div class="sum-map-box">
-          <div id="sum-county-map" class="sum-map"></div>
+    <div class="wrap wrap-summary">
+      <div class="kpis" id="sum-kpis"></div>
+      <div class="highlights" id="sum-highlights"></div>
+
+      <div class="sum-main">
+        <div class="card">
+          <div class="card-head">
+            <h3>States reached</h3>
+            <div class="chips" id="sum-state-legend" style="margin:0"></div>
+          </div>
+          <div id="sum-state-map" class="state-map"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h3>Activity by year</h3>
+          </div>
+          <div class="svgbox"><svg id="ch-sum-year" class="ch-svg"></svg></div>
         </div>
       </div>
 
-      <div class="sum-row">
-        <div class="sum-map-box">
-          <div id="sum-flight-map" class="sum-map"></div>
+      <div class="two-col">
+        <div class="card">
+          <div class="card-head">
+            <h3>Top states</h3>
+            <button class="link-btn" data-jump="counties">Counties &rarr;</button>
+          </div>
+          <table class="rt-table" id="sum-states"></table>
         </div>
-        <div class="sum-text" id="sum-flights-text"></div>
+        <div class="card">
+          <div class="card-head">
+            <h3>Top routes</h3>
+            <button class="link-btn" data-jump="flights">Flights &rarr;</button>
+          </div>
+          <table class="rt-table" id="sum-routes"></table>
+        </div>
       </div>
     </div>
   </main>
@@ -41,7 +65,7 @@
     <div class="map-shell">
       <div id="county-map" class="map-canvas"></div>
       <div id="timeline">
-        <div class="head"><div class="year" id="c-yr"></div><button id="c-play" title="Play">▶</button></div>
+        <div class="head"><div class="year" id="c-yr"></div><button id="c-play" title="Play">&#9654;</button></div>
         <input id="c-slider" type="range" min="0" max="0" step="1" value="0" />
         <div class="stats"><b id="c-count"></b><br><span id="c-pop"></span></div>
         <div id="c-legend"></div>
@@ -71,7 +95,7 @@
   <!-- ==================== FLIGHTS TAB ==================== -->
   <section id="tab-flights" class="tab-panel">
     <div id="filter-bar">
-      <label>Years <select id="flt-y1"></select> – <select id="flt-y2"></select></label>
+      <label>Years <select id="flt-y1"></select> &ndash; <select id="flt-y2"></select></label>
       <label>Airline <select id="flt-air"></select></label>
       <label>Airport <select id="flt-apt"></select></label>
       <span id="flt-summary"></span>
