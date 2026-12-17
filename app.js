@@ -402,8 +402,17 @@
   $('flt-y2').innerHTML = yOpts.join(''); $('flt-y2').value = yMax;
   $('flt-air').innerHTML = '<option value="">All airlines</option>' +
     Object.keys(AC).sort().map((a) => `<option value="${esc(a)}">${esc(a)}</option>`).join('');
-  $('flt-apt').innerHTML = '<option value="">All airports</option>' +
-    Object.keys(AP).sort().map((c) => `<option value="${esc(c)}">${esc(c)} — ${esc(AP[c].c)}</option>`).join('');
+  const METRO_GROUPS = {
+    NYC: { label: 'New York Area', codes: ['JFK', 'LGA', 'EWR'] },
+    WAS: { label: 'Washington, D.C. Area', codes: ['DCA', 'IAD', 'BWI'] },
+    LON: { label: 'London Area', codes: ['LHR', 'LGW', 'STN', 'LTN', 'LCY', 'SEN'] },
+    PAR: { label: 'Paris Area', codes: ['CDG', 'ORY', 'BVA'] },
+  };
+  const metroOpts = Object.entries(METRO_GROUPS)
+    .map(([k, g]) => `<option value="${k}">${k} — ${g.label}</option>`).join('');
+  const aptOpts = Object.keys(AP).sort()
+    .map((c) => `<option value="${esc(c)}">${esc(c)} — ${esc(AP[c].c)}</option>`).join('');
+  $('flt-apt').innerHTML = `<option value="">All airports</option><optgroup label="Metro areas">${metroOpts}</optgroup><optgroup label="Airports">${aptOpts}</optgroup>`;
   const eqList = [...new Set(F.map((f) => f[5]).filter((e) => e && e !== '—'))].sort();
   $('flt-eq').innerHTML = '<option value="">All aircraft</option>' +
     eqList.map((e) => `<option value="${esc(e)}">${esc(e)}</option>`).join('');
@@ -413,10 +422,16 @@
   }
   if (HUBS.length) $('hub-card').style.display = 'block';
 
+  const matchesApt = (f) => {
+    if (!fState.apt) return true;
+    const grp = METRO_GROUPS[fState.apt];
+    if (grp) return grp.codes.includes(f[2]) || grp.codes.includes(f[3]);
+    return f[2] === fState.apt || f[3] === fState.apt;
+  };
   const filteredFlights = () => F.filter((f) =>
     f[0] >= fState.y1 && f[0] <= fState.y2 &&
     (!fState.air || f[1] === fState.air) &&
-    (!fState.apt || f[2] === fState.apt || f[3] === fState.apt) &&
+    matchesApt(f) &&
     (!fState.eq || f[5] === fState.eq)
   );
 
@@ -516,7 +531,7 @@
     Object.entries(apStats).forEach(([code, s]) => {
       const a = AP[code];
       if (!a) return;
-      const active = fState.apt === code;
+      const active = fState.apt === code || Boolean(METRO_GROUPS[fState.apt]?.codes.includes(code));
       const marker = L.circleMarker([a.lat, a.lon], {
         radius: Math.min(10, 3.5 + 1.2 * Math.log1p(s.n)),
         color: active ? '#1b4b8a' : '#fff',
