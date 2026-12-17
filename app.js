@@ -56,6 +56,40 @@
   };
   const shortCounty = (name) => name.replace(/\s+(County|Parish|Borough|Census Area|Municipality)$/i, '');
 
+
+  // ---- Generic table sorter helper ----
+  function makeSortable(tableEl, columns, getRows, renderBody, initialKey, initialDir) {
+    let sortKey = initialKey, sortDir = initialDir || 'desc';
+    function draw() {
+      const rows = getRows().slice();
+      const col = columns.find((c) => c.key === sortKey) || columns[0];
+      const mult = sortDir === 'asc' ? 1 : -1;
+      rows.sort((a, b) => {
+        const va = col.val(a), vb = col.val(b);
+        if (va == null && vb == null) return 0;
+        if (va == null) return 1;
+        if (vb == null) return -1;
+        if (typeof va === 'number' && typeof vb === 'number') return (va - vb) * mult;
+        return String(va).localeCompare(String(vb)) * mult;
+      });
+      const ths = columns.map((c) => {
+        if (!c.sortable) return `<th class="${c.num ? 'num' : ''}">${c.label}</th>`;
+        const cls = ['sortable', c.num ? 'num' : '', sortKey === c.key ? `sort-${sortDir}` : ''].filter(Boolean).join(' ');
+        return `<th class="${cls}" data-skey="${c.key}">${c.label}</th>`;
+      }).join('');
+      renderBody(rows, ths);
+      tableEl.querySelectorAll('th.sortable').forEach((th) => {
+        th.addEventListener('click', () => {
+          const k = th.dataset.skey;
+          if (sortKey === k) sortDir = sortDir === 'asc' ? 'desc' : 'asc';
+          else { sortKey = k; sortDir = th.classList.contains('num') ? 'desc' : 'asc'; }
+          draw();
+        });
+      });
+    }
+    return { draw, reset: (k, d) => { if (k) sortKey = k; if (d) sortDir = d; draw(); } };
+  }
+
   // ---- Tooltip ----
   const tip = $('ch-tip');
   function showTip(html, ev) {
@@ -1068,9 +1102,11 @@
     .sort((a, b) => b.e - a.e).slice(0, 3)
     .map((h) => h.c).join(', ');
 
+  const totalStates = new Set(allCounties.map((r) => r.st)).size;
   $('sum-kpis').innerHTML = [
-    ['U.S. Counties', nf(visCounties.length), `${(visCounties.length / allCounties.length * 100).toFixed(1)}% of ${nf(allCounties.length)}`],
-    ['U.S. Population', `${(visCounties.reduce((a, r) => a + r.p, 0) / totalPop * 100).toFixed(1)}%`, `${visStates} states`],
+    ['U.S. Counties', `${(visCounties.length / allCounties.length * 100).toFixed(1)}%`, `${nf(visCounties.length)} of ${nf(allCounties.length)}`],
+    ['U.S. States', nf(visStates), `of ${nf(totalStates)}`],
+    ['U.S. Population', `${(visCounties.reduce((a, r) => a + r.p, 0) / totalPop * 100).toFixed(1)}%`, `of U.S. total`],
     ['Total Flights', nf(F.length), `${Object.keys(AP).length} airports · ${Object.keys(AC).length} airlines`],
     ['Miles Flown', nf(totalMiles), `Since ${yMin}`],
   ].map(([l, v, s]) => `<div class="kpi"><div class="kpi-l">${l}</div><div class="kpi-v">${v}</div><div class="kpi-s">${s}</div></div>`).join('');
@@ -1208,8 +1244,27 @@
     'Regional Only': 3,
   };
 
+  if ($('rail-map') && !railData) {
+    $('rail-map').innerHTML = '<div style="padding:24px;color:#666560;font-size:13px">Run <code>python build_rail_data.py</code> and upload <code>rail.json</code> to display rail routes.</div>';
+  }
   if ($('rail-map') && railData) {
-    const R_ROUTES = railData.routes || [];
+    const segDistMi = (coordsList) => {
+      let tot = 0;
+      (coordsList || []).forEach((seg) => {
+        for (let i = 1; i < seg.length; i++) {
+          const [lo1, la1] = seg[i - 1], [lo2, la2] = seg[i];
+          const toR = (x) => (x * Math.PI) / 180;
+          const dLat = toR(la2 - la1), dLon = toR(lo2 - lo1);
+          const a = Math.sin(dLat / 2) ** 2 + Math.cos(toR(la1)) * Math.cos(toR(la2)) * Math.sin(dLon / 2) ** 2;
+          tot += 2 * 3958.756 * Math.asin(Math.min(1, Math.sqrt(a)));
+        }
+      });
+      return Math.round(tot * 10) / 10;
+    };
+    const R_ROUTES = (railData.routes || []).map((r) => ({
+      ...r,
+      miles: typeof r.miles === 'number' ? r.miles : segDistMi(r.coords),
+    }));
     const R_CITIES = railData.cities || [];
     const rState = { type: '', op: '', yr: 0 };
 
@@ -1279,16 +1334,113 @@
         }).bindTooltip(tipLines.join(''), { sticky: false }).addTo(rCityLayer);
       });
 
-      $('rail-routes-table').innerHTML =
-        '<thead><tr><th>#</th><th>Operator</th><th>Route / Segment</th><th>Type</th><th>First Year</th></tr></thead><tbody>' +
-        RR.map((r, i) => {
-          const desc = r.line || r.segment || `${r.orig} – ${r.dest}`;
-          return `<tr><td class="rk">${i + 1}</td><td><b>${esc(r.operator)}</b></td><td>${esc(desc)}<div class="sub">${esc(r.orig)} &rarr; ${esc(r.dest)}</div></td><td>${esc(r.type)}</td><td>${r.year || '—'}</td></tr>`;
-        }).join('') + '</tbody>';
+      // Roll up unique mileage, route count, first year, and types per operator
+      const opMap = {};
+      RR.forEach((r) => {
+        const key = r.operator || '—';
+        const o = opMap[key] || (opMap[key] = {
+          operator: key,
+          routes: 0,
+          miles: 0,
+          firstYear: null,
+          lastYear: null,
+          types: new Set(),
+        });
+        o.routes++;
+        o.miles += r.miles || 0;
+        if (r.year) {
+          if (o.firstYear === null || r.year < o.firstYear) o.firstYear = r.year;
+          if (o.lastYear === null || r.year > o.lastYear) o.lastYear = r.year;
+        }
+        if (r.type) o.types.add(r.type);
+      });
+      const opRows = Object.values(opMap).map((o) => ({ ...o, miles: Math.round(o.miles * 10) / 10 }));
 
-      $('rail-cities-table').innerHTML =
-        '<thead><tr><th>#</th><th>City</th><th>Type</th><th>First Year</th></tr></thead><tbody>' +
-        R_CITIES.map((c, i) => `<tr><td class="rk">${i + 1}</td><td><b>${esc(c.city)}, ${esc(c.state)}</b></td><td>${esc(c.type)}</td><td>${c.year || '—'}</td></tr>`).join('') + '</tbody>';
+      const opsSorter = makeSortable(
+        $('rail-ops-table'),
+        [
+          { key: 'rk', label: '#', val: (_, i) => i },
+          { key: 'operator', label: 'Operator', sortable: true, val: (o) => o.operator },
+          { key: 'types', label: 'Service', sortable: true, val: (o) => [...o.types].sort().join(', ') },
+          { key: 'routes', label: 'Routes', sortable: true, num: true, val: (o) => o.routes },
+          { key: 'miles', label: 'Miles', sortable: true, num: true, val: (o) => o.miles },
+          { key: 'firstYear', label: 'First Year', sortable: true, num: true, val: (o) => o.firstYear },
+          { key: 'lastYear', label: 'Latest Year', sortable: true, num: true, val: (o) => o.lastYear },
+        ],
+        () => opRows,
+        (rows, ths) => {
+          $('rail-ops-table').innerHTML = `<thead><tr>${ths}</tr></thead><tbody>` +
+            rows.map((o, i) =>
+              `<tr class="clickable" data-op="${esc(o.operator)}">` +
+              `<td class="rk">${i + 1}</td>` +
+              `<td><b>${esc(o.operator)}</b></td>` +
+              `<td>${esc([...o.types].sort().join(', ') || '—')}</td>` +
+              `<td class="num"><b>${nf(o.routes)}</b></td>` +
+              `<td class="num"><b>${nf(o.miles)} mi</b></td>` +
+              `<td class="num">${o.firstYear || '—'}</td>` +
+              `<td class="num">${o.lastYear || '—'}</td></tr>`
+            ).join('') + '</tbody>';
+          $('rail-ops-table').querySelectorAll('tr.clickable').forEach((tr) => {
+            tr.addEventListener('click', () => {
+              const opVal = tr.dataset.op;
+              rState.op = rState.op === opVal ? '' : opVal;
+              $('rail-op').value = rState.op;
+              renderRail();
+            });
+          });
+        },
+        'miles',
+        'desc'
+      );
+      opsSorter.draw();
+
+      const routesSorter = makeSortable(
+        $('rail-routes-table'),
+        [
+          { key: 'rk', label: '#', val: (_, i) => i },
+          { key: 'operator', label: 'Operator', sortable: true, val: (r) => r.operator },
+          { key: 'desc', label: 'Route / Segment', sortable: true, val: (r) => r.line || r.segment || `${r.orig} – ${r.dest}` },
+          { key: 'type', label: 'Type', sortable: true, val: (r) => r.type },
+          { key: 'miles', label: 'Miles', sortable: true, num: true, val: (r) => r.miles || 0 },
+          { key: 'year', label: 'First Year', sortable: true, num: true, val: (r) => r.year },
+        ],
+        () => RR,
+        (rows, ths) => {
+          $('rail-routes-table').innerHTML = `<thead><tr>${ths}</tr></thead><tbody>` +
+            rows.map((r, i) => {
+              const desc = r.line || r.segment || `${r.orig} – ${r.dest}`;
+              return `<tr><td class="rk">${i + 1}</td>` +
+                     `<td><b>${esc(r.operator)}</b></td>` +
+                     `<td>${esc(desc)}<div class="sub">${esc(r.orig)} &rarr; ${esc(r.dest)}</div></td>` +
+                     `<td>${esc(r.type)}</td>` +
+                     `<td class="num">${r.miles ? `${nf(r.miles)} mi` : '—'}</td>` +
+                     `<td class="num">${r.year || '—'}</td></tr>`;
+            }).join('') + '</tbody>';
+        },
+        'year',
+        'desc'
+      );
+      routesSorter.draw();
+
+      const citiesSorter = makeSortable(
+        $('rail-cities-table'),
+        [
+          { key: 'rk', label: '#', val: (_, i) => i },
+          { key: 'city', label: 'City', sortable: true, val: (c) => `${c.city}, ${c.state}` },
+          { key: 'type', label: 'Type', sortable: true, val: (c) => c.type },
+          { key: 'year', label: 'First Year', sortable: true, num: true, val: (c) => c.year },
+        ],
+        () => R_CITIES,
+        (rows, ths) => {
+          $('rail-cities-table').innerHTML = `<thead><tr>${ths}</tr></thead><tbody>` +
+            rows.map((c, i) =>
+              `<tr><td class="rk">${i + 1}</td><td><b>${esc(c.city)}, ${esc(c.state)}</b></td><td>${esc(c.type)}</td><td class="num">${c.year || '—'}</td></tr>`
+            ).join('') + '</tbody>';
+        },
+        'year',
+        'asc'
+      );
+      citiesSorter.draw();
     };
 
     ['rail-type', 'rail-op', 'rail-yr'].forEach((id) => $(id).addEventListener('change', () => {

@@ -61,6 +61,9 @@ body {
   border-top: 2px solid var(--ink);
   border-bottom: 1px solid var(--rule);
 }
+#sum-kpis {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
 .hub-kpis {
   border-top: 1px solid var(--rule);
   margin: 6px 0 12px;
@@ -292,9 +295,14 @@ body {
 }
 
 @media (max-width: 860px) {
-  .kpis { grid-template-columns: repeat(2, 1fr); }
+  .kpis, #sum-kpis { grid-template-columns: repeat(2, 1fr); }
   .kpi:nth-child(2) { border-right: none; }
   .kpi:nth-child(3), .kpi:nth-child(4) { border-top: 1px solid var(--rule); }
   .kpi:nth-child(3) { padding-left: 0; }
   .highlights, .sum-main, .two-col { grid-template-columns: 1fr; }
 }
+
+.rt-table th.sortable { cursor: pointer; user-select: none; }
+.rt-table th.sortable:hover { color: var(--ink); }
+.rt-table th.sort-asc::after { content: " \25B2"; font-size: 9px; }
+.rt-table th.sort-desc::after { content: " \25BC"; font-size: 9px; }
