@@ -1056,7 +1056,7 @@
   const curY = now.getFullYear(), prevY = curY - 1;
   const visCounties = allCounties.filter((r) => cLevel(r, latestYM) >= 0);
   const unvisCounties = allCounties.filter((r) => cLevel(r, latestYM) < 0);
-  const visStates = new Set(visCounties.map((r) => r.st)).size;
+  const visStates = new Set(visCounties.map((r) => r.st).filter((st) => st !== 'District of Columbia')).size;
   const totalMiles = F.reduce((a, f) => a + flightMiles(f), 0);
 
   const fmtYM = (ym) => {
@@ -1102,7 +1102,7 @@
     .sort((a, b) => b.e - a.e).slice(0, 3)
     .map((h) => h.c).join(', ');
 
-  const totalStates = new Set(allCounties.map((r) => r.st)).size;
+  const totalStates = new Set(allCounties.map((r) => r.st).filter((st) => st !== 'District of Columbia')).size;
   $('sum-kpis').innerHTML = [
     ['U.S. Counties', `${(visCounties.length / allCounties.length * 100).toFixed(1)}%`, `${nf(visCounties.length)} of ${nf(allCounties.length)}`],
     ['U.S. States', nf(visStates), `of ${nf(totalStates)}`],

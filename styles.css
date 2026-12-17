@@ -300,6 +300,16 @@ body {
   .kpi:nth-child(3), .kpi:nth-child(4) { border-top: 1px solid var(--rule); }
   .kpi:nth-child(3) { padding-left: 0; }
   .highlights, .sum-main, .two-col { grid-template-columns: 1fr; }
+  .map-canvas { height: 58vh; min-height: 340px; }
+  #timeline {
+    position: static;
+    width: 100%;
+    border-left: none;
+    border-right: none;
+    border-top: 1px solid var(--rule);
+    border-radius: 0;
+    padding: 12px 16px;
+  }
 }
 
 .rt-table th.sortable { cursor: pointer; user-select: none; }
