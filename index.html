@@ -99,11 +99,13 @@
       <label>Years <select id="flt-y1"></select> &ndash; <select id="flt-y2"></select></label>
       <label>Airline <select id="flt-air"></select></label>
       <label>Airport <select id="flt-apt"></select></label>
+      <label>Aircraft <select id="flt-eq"></select></label>
       <span id="flt-summary"></span>
       <button id="flt-reset">Reset</button>
     </div>
     <div class="map-shell">
       <div id="flight-map" class="map-canvas"></div>
+      <div id="f-map-legend"></div>
     </div>
     <div class="wrap">
       <div class="card">
@@ -112,12 +114,13 @@
           <div class="seg" id="f-mode">
             <button data-m="airline" class="on">Airline</button>
             <button data-m="city">Departure city</button>
+            <button data-m="aircraft">Aircraft</button>
           </div>
         </div>
         <div class="chips" id="lg-year"></div>
         <div class="svgbox"><svg id="ch-f-year" class="ch-svg"></svg></div>
         <div class="year-below">
-          <table class="rt-table" id="f-top-table"></table>
+          <div class="tbl-wrap"><table class="rt-table" id="f-top-table"></table></div>
           <button class="more" id="f-top-more"></button>
         </div>
       </div>
@@ -130,8 +133,33 @@
             <button data-m="city">City pairs</button>
           </div>
         </div>
-        <table class="rt-table" id="rt-table"></table>
+        <div class="tbl-wrap"><table class="rt-table" id="rt-table"></table></div>
         <button class="more" id="rt-more"></button>
+      </div>
+
+      <div class="card" id="hub-card" style="display:none">
+        <div class="card-head">
+          <h3>Hub airport progress</h3>
+          <div class="seg" id="hub-mode">
+            <button data-m="a" class="on">Airports</button>
+            <button data-m="e">CY23 enplanements</button>
+          </div>
+        </div>
+        <div class="kpis hub-kpis" id="hub-kpis"></div>
+        <div class="svgbox"><svg id="ch-hub" class="ch-svg"></svg></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3 id="per-title">Airlines by period</h3>
+          <div class="seg" id="per-mode">
+            <button data-m="airline" class="on">Airlines</button>
+            <button data-m="airport">Airports</button>
+            <button data-m="aircraft">Aircraft</button>
+          </div>
+        </div>
+        <div class="chips" id="lg-period"></div>
+        <div class="svgbox"><svg id="ch-period" class="ch-svg"></svg></div>
       </div>
     </div>
   </section>
