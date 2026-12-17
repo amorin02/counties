@@ -1334,6 +1334,120 @@
         }).bindTooltip(tipLines.join(''), { sticky: false }).addTo(rCityLayer);
       });
 
+      // Country inference helpers for stations & cities
+      const CODE_TO_COUNTRY = {
+        UK: 'United Kingdom', IE: 'Ireland', FR: 'France', IT: 'Italy',
+        NL: 'Netherlands', DE: 'Germany', CH: 'Switzerland', AT: 'Austria',
+        BE: 'Belgium', SK: 'Slovakia', MC: 'Monaco', DK: 'Denmark', CZ: 'Czechia',
+        QC: 'Canada',
+      };
+      const US_STATES = new Set([
+        'AL','AK','AZ','AR','CA','CO','CT','DE','DC','FL','GA','HI','ID','IL','IN','IA',
+        'KS','KY','LA','ME','MD','MA','MI','MN','MS','MO','MT','NE','NV','NH','NJ','NM','NY',
+        'NC','ND','OH','OK','OR','PA','RI','SC','SD','TN','TX','UT','VT','VA','WA','WV','WI','WY',
+      ]);
+      const stationCountry = (name, lon) => {
+        const m = String(name || '').match(/,\s*([A-Z]{2})\s*$/);
+        if (m) {
+          const code = m[1];
+          if (CODE_TO_COUNTRY[code]) return CODE_TO_COUNTRY[code];
+          if (US_STATES.has(code)) return 'United States';
+        }
+        return (typeof lon === 'number' && lon < -30) ? 'United States' : 'Other';
+      };
+      const cityCountry = (state, lon) => {
+        const code = String(state || '').trim().toUpperCase();
+        if (CODE_TO_COUNTRY[code]) return CODE_TO_COUNTRY[code];
+        if (US_STATES.has(code)) return 'United States';
+        return (typeof lon === 'number' && lon < -30) ? 'United States' : 'Other';
+      };
+      const fmtYearSpan = (minY, maxY) => {
+        if (!minY && !maxY) return '—';
+        if (minY === maxY) return String(minY);
+        return `${minY}–${maxY}`;
+      };
+
+      // Roll up by country: stations, cities, years, operators, miles
+      const ctryMap = {};
+      const ensureCountry = (name) => (ctryMap[name] || (ctryMap[name] = {
+        country: name,
+        stations: new Set(),
+        cities: new Set(),
+        operators: new Set(),
+        miles: 0,
+        minYear: null,
+        maxYear: null,
+      }));
+      R_CITIES.forEach((c) => {
+        const g = ensureCountry(cityCountry(c.state, c.lon));
+        g.cities.add(`${c.city}, ${c.state}`);
+        if (c.year) {
+          if (g.minYear === null || c.year < g.minYear) g.minYear = c.year;
+          if (g.maxYear === null || c.year > g.maxYear) g.maxYear = c.year;
+        }
+      });
+      RR.forEach((r) => {
+        const segs = r.coords || [];
+        const c1 = segs[0]?.[0]?.[0];
+        const c2 = segs[segs.length - 1]?.[segs[segs.length - 1]?.length - 1]?.[0];
+        const g1 = ensureCountry(stationCountry(r.orig, c1));
+        const g2 = ensureCountry(stationCountry(r.dest, c2));
+        g1.stations.add(r.orig);
+        g2.stations.add(r.dest);
+        if (r.operator && r.operator !== '—') {
+          g1.operators.add(r.operator);
+          if (g2 !== g1) g2.operators.add(r.operator);
+        }
+        const share = g1 === g2 ? (r.miles || 0) : (r.miles || 0) / 2;
+        g1.miles += share;
+        if (g2 !== g1) g2.miles += share;
+        [g1, g2].forEach((g) => {
+          if (r.year) {
+            if (g.minYear === null || r.year < g.minYear) g.minYear = r.year;
+            if (g.maxYear === null || r.year > g.maxYear) g.maxYear = r.year;
+          }
+        });
+      });
+      const ctryRows = Object.values(ctryMap).map((g) => ({
+        country: g.country,
+        stations: g.stations.size,
+        cities: g.cities.size,
+        minYear: g.minYear,
+        maxYear: g.maxYear,
+        yearSpan: fmtYearSpan(g.minYear, g.maxYear),
+        operators: [...g.operators].sort(),
+        miles: Math.round(g.miles * 10) / 10,
+      }));
+
+      const countriesSorter = makeSortable(
+        $('rail-countries-table'),
+        [
+          { key: 'rk', label: '#', val: (_, i) => i },
+          { key: 'country', label: 'Country', sortable: true, val: (g) => g.country },
+          { key: 'stations', label: 'Stations', sortable: true, num: true, val: (g) => g.stations },
+          { key: 'cities', label: 'Cities', sortable: true, num: true, val: (g) => g.cities },
+          { key: 'minYear', label: 'Years', sortable: true, val: (g) => g.minYear ?? 9999 },
+          { key: 'operators', label: 'Operators', sortable: true, val: (g) => g.operators.join(', ') },
+          { key: 'miles', label: 'Miles', sortable: true, num: true, val: (g) => g.miles },
+        ],
+        () => ctryRows,
+        (rows, ths) => {
+          $('rail-countries-table').innerHTML = `<thead><tr>${ths}</tr></thead><tbody>` +
+            rows.map((g, i) =>
+              `<tr><td class="rk">${i + 1}</td>` +
+              `<td><b>${esc(g.country)}</b></td>` +
+              `<td class="num">${nf(g.stations)}</td>` +
+              `<td class="num">${nf(g.cities)}</td>` +
+              `<td>${esc(g.yearSpan)}</td>` +
+              `<td>${esc(g.operators.join(', ') || '—')}</td>` +
+              `<td class="num"><b>${nf(g.miles)} mi</b></td></tr>`
+            ).join('') + '</tbody>';
+        },
+        'miles',
+        'desc'
+      );
+      countriesSorter.draw();
+
       // Roll up unique mileage, route count, first year, and types per operator
       const opMap = {};
       RR.forEach((r) => {
