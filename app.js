@@ -73,17 +73,18 @@
     `<div class="tip-row${hov ? ' hov' : ''}"><span><span class="dot" style="background:${color}"></span>${esc(name)}</span><span>${val}${extra ? ` <span class="mut">${extra}</span>` : ''}</span></div>`;
 
   // ---- Load JSON from repo root ----
-  const [geomData, statesGeom, dateData, flightData] = await Promise.all([
+  const [geomData, statesGeom, dateData, flightData, railData] = await Promise.all([
     fetch('counties_geom.json').then((r) => r.json()),
     fetch('states_geom.json').then((r) => (r.ok ? r.json() : null)).catch(() => null),
     fetch('counties_dates.json').then((r) => r.json()),
     fetch('flights.json').then((r) => r.json()),
+    fetch('rail.json').then((r) => (r.ok ? r.json() : null)).catch(() => null),
   ]);
 
   $('updated').textContent = `Updated ${dateData.updated}`;
 
   // ---- Tab switching ----
-  let sumMap = null, countyMap = null, flightMap = null;
+  let sumMap = null, countyMap = null, flightMap = null, railMap = null;
   let countyMapFitted = false;
   function switchTab(name, skipCountyFit) {
     document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === name));
@@ -102,6 +103,9 @@
     }
     if (name === 'flights' && flightMap) {
       setTimeout(() => { flightMap.invalidateSize(); renderFlights(); }, 50);
+    }
+    if (name === 'rail' && railMap) {
+      setTimeout(() => { railMap.invalidateSize(); renderRail(); }, 50);
     }
   }
   document.querySelectorAll('#tabs button').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
@@ -1190,6 +1194,122 @@
   F.forEach((f) => { const k = `${f[6]} – ${f[7]}`; topRts[k] = (topRts[k] || 0) + 1; });
   $('sum-routes').innerHTML = '<tbody>' + Object.entries(topRts).sort((a, b) => b[1] - a[1]).slice(0, 5)
     .map(([k, n], i) => `<tr><td class="rk">${i + 1}</td><td><b>${k}</b></td><td>${n} flights</td></tr>`).join('') + '</tbody>';
+
+
+  // =========================================================================
+  // RAIL
+  // =========================================================================
+  const RAIL_COLORS = { Intercity: '#000080', Regional: '#cc2929' };
+  const RAIL_WEIGHTS = { Intercity: 4, Regional: 2.5 };
+  const CITY_RADII = {
+    'Intercity and Local': 4,
+    Local: 4,
+    Intercity: 4,
+    'Regional Only': 3,
+  };
+
+  if ($('rail-map') && railData) {
+    const R_ROUTES = railData.routes || [];
+    const R_CITIES = railData.cities || [];
+    const rState = { type: '', op: '', yr: 0 };
+
+    railMap = L.map('rail-map', {
+      preferCanvas: true,
+      minZoom: 2,
+      maxBounds: [[15, -170], [72, 45]],
+    }).setView([45.0, -30.0], 3);
+    L.tileLayer(TILES, { attribution: ATTR }).addTo(railMap);
+    const rLineLayer = L.layerGroup().addTo(railMap);
+    const rCityLayer = L.layerGroup().addTo(railMap);
+
+    const ops = [...new Set(R_ROUTES.map((r) => r.operator).filter(Boolean))].sort();
+    $('rail-op').innerHTML = '<option value="">All operators</option>' +
+      ops.map((o) => `<option value="${esc(o)}">${esc(o)}</option>`).join('');
+
+    const rYears = [...new Set(R_ROUTES.map((r) => r.year).filter(Boolean))].sort((a, b) => a - b);
+    $('rail-yr').innerHTML = '<option value="0">All years</option>' +
+      rYears.map((y) => `<option value="${y}">${y}+</option>`).join('');
+
+    const filteredRail = () => R_ROUTES.filter((r) =>
+      (!rState.type || r.type === rState.type) &&
+      (!rState.op || r.operator === rState.op) &&
+      (!rState.yr || (r.year && r.year >= rState.yr))
+    );
+
+    window.renderRail = function renderRail() {
+      const RR = filteredRail();
+      $('rail-summary').textContent = `${nf(RR.length)} of ${nf(R_ROUTES.length)} routes · ${nf(R_CITIES.length)} cities`;
+      $('rail-reset').style.display = (rState.type || rState.op || rState.yr) ? 'inline-block' : 'none';
+
+      rLineLayer.clearLayers();
+      rCityLayer.clearLayers();
+
+      RR.forEach((r) => {
+        const color = RAIL_COLORS[r.type] || '#666560';
+        const weight = RAIL_WEIGHTS[r.type] || 2.5;
+        const latlngs = r.coords.map((seg) => seg.map(([lon, lat]) => [lat, lon]));
+        const lines = [`<div class="tip-title"><b>Operator:</b> ${esc(r.operator)}</div>`];
+        if (r.type === 'Intercity') {
+          if (r.line) lines.push(`<div><b>Route:</b> ${esc(r.line)}</div>`);
+          if (r.segment) lines.push(`<div><b>Segment:</b> ${esc(r.segment)}</div>`);
+        }
+        if (r.year) lines.push(`<div><b>Year First Taken:</b> ${r.year}</div>`);
+
+        const pl = L.polyline(latlngs, { color, weight, opacity: 0.85 });
+        pl.on('mouseover', () => pl.setStyle({ weight: weight + 2, opacity: 1 }));
+        pl.on('mouseout', () => pl.setStyle({ weight, opacity: 0.85 }));
+        pl.bindTooltip(lines.join(''), { sticky: true });
+        pl.addTo(rLineLayer);
+      });
+
+      R_CITIES.forEach((c) => {
+        const tipLines = [
+          `<div class="tip-title">${esc(c.city)}, ${esc(c.state)}</div>`,
+          `<div><b>Rail Type:</b> ${esc(c.type)}</div>`,
+        ];
+        if (c.type !== 'Regional Only' && c.year) {
+          tipLines.push(`<div><b>First Year:</b> ${c.year}</div>`);
+        }
+        L.circleMarker([c.lat, c.lon], {
+          radius: CITY_RADII[c.type] || 3.5,
+          color: '#161614',
+          weight: 0,
+          fillColor: '#161614',
+          fillOpacity: 1,
+        }).bindTooltip(tipLines.join(''), { sticky: false }).addTo(rCityLayer);
+      });
+
+      $('rail-routes-table').innerHTML =
+        '<thead><tr><th>#</th><th>Operator</th><th>Route / Segment</th><th>Type</th><th>First Year</th></tr></thead><tbody>' +
+        RR.map((r, i) => {
+          const desc = r.line || r.segment || `${r.orig} – ${r.dest}`;
+          return `<tr><td class="rk">${i + 1}</td><td><b>${esc(r.operator)}</b></td><td>${esc(desc)}<div class="sub">${esc(r.orig)} &rarr; ${esc(r.dest)}</div></td><td>${esc(r.type)}</td><td>${r.year || '—'}</td></tr>`;
+        }).join('') + '</tbody>';
+
+      $('rail-cities-table').innerHTML =
+        '<thead><tr><th>#</th><th>City</th><th>Type</th><th>First Year</th></tr></thead><tbody>' +
+        R_CITIES.map((c, i) => `<tr><td class="rk">${i + 1}</td><td><b>${esc(c.city)}, ${esc(c.state)}</b></td><td>${esc(c.type)}</td><td>${c.year || '—'}</td></tr>`).join('') + '</tbody>';
+    };
+
+    ['rail-type', 'rail-op', 'rail-yr'].forEach((id) => $(id).addEventListener('change', () => {
+      rState.type = $('rail-type').value;
+      rState.op = $('rail-op').value;
+      rState.yr = +$('rail-yr').value;
+      renderRail();
+    }));
+    $('rail-reset').addEventListener('click', () => {
+      rState.type = ''; rState.op = ''; rState.yr = 0;
+      $('rail-type').value = ''; $('rail-op').value = ''; $('rail-yr').value = '0';
+      renderRail();
+    });
+    document.querySelectorAll('#rail-view-jump button').forEach((b) => b.addEventListener('click', () => {
+      document.querySelectorAll('#rail-view-jump button').forEach((x) => x.classList.toggle('on', x === b));
+      if (b.dataset.rview === 'world') railMap.flyTo([45.0, -30.0], 3);
+      else if (b.dataset.rview === 'na') railMap.flyTo([40.7, -74.0], 6);
+      else if (b.dataset.rview === 'eu') railMap.flyTo([48.8, 10.0], 5);
+    }));
+    renderRail();
+  }
 
   let rt = null;
   window.addEventListener('resize', () => {
