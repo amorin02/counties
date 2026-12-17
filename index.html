@@ -14,6 +14,7 @@
       <button data-tab="summary" class="on">Summary</button>
       <button data-tab="counties">Counties</button>
       <button data-tab="flights">Flights</button>
+      <button data-tab="rail">Rail</button>
     </nav>
     <div class="updated" id="updated"></div>
   </header>
@@ -98,13 +99,11 @@
       <label>Years <select id="flt-y1"></select> &ndash; <select id="flt-y2"></select></label>
       <label>Airline <select id="flt-air"></select></label>
       <label>Airport <select id="flt-apt"></select></label>
-      <label>Aircraft <select id="flt-eq"></select></label>
       <span id="flt-summary"></span>
       <button id="flt-reset">Reset</button>
     </div>
     <div class="map-shell">
       <div id="flight-map" class="map-canvas"></div>
-      <div id="f-map-legend"></div>
     </div>
     <div class="wrap">
       <div class="card">
@@ -113,13 +112,12 @@
           <div class="seg" id="f-mode">
             <button data-m="airline" class="on">Airline</button>
             <button data-m="city">Departure city</button>
-            <button data-m="aircraft">Aircraft</button>
           </div>
         </div>
         <div class="chips" id="lg-year"></div>
         <div class="svgbox"><svg id="ch-f-year" class="ch-svg"></svg></div>
         <div class="year-below">
-          <div class="tbl-wrap"><table class="rt-table" id="f-top-table"></table></div>
+          <table class="rt-table" id="f-top-table"></table>
           <button class="more" id="f-top-more"></button>
         </div>
       </div>
@@ -132,33 +130,47 @@
             <button data-m="city">City pairs</button>
           </div>
         </div>
-        <div class="tbl-wrap"><table class="rt-table" id="rt-table"></table></div>
+        <table class="rt-table" id="rt-table"></table>
         <button class="more" id="rt-more"></button>
       </div>
+    </div>
+  </section>
 
-      <div class="card" id="hub-card" style="display:none">
+  <!-- ==================== RAIL TAB ==================== -->
+  <section id="tab-rail" class="tab-panel">
+    <div id="filter-bar">
+      <label>Type <select id="rail-type"><option value="">All types</option><option value="Intercity">Intercity</option><option value="Regional">Regional</option></select></label>
+      <label>Operator <select id="rail-op"></select></label>
+      <label>Since <select id="rail-yr"></select></label>
+      <div class="seg" id="rail-view-jump" style="border-bottom:none">
+        <button data-rview="world" class="on">World</button>
+        <button data-rview="na">North America</button>
+        <button data-rview="eu">Europe</button>
+      </div>
+      <span id="rail-summary"></span>
+      <button id="rail-reset">Reset</button>
+    </div>
+    <div class="map-shell">
+      <div id="rail-map" class="map-canvas"></div>
+      <div id="rail-map-legend">
+        <b>Rail lines</b>
+        <div><i style="background:#000080"></i>Intercity</div>
+        <div><i style="background:#cc2929"></i>Regional</div>
+      </div>
+    </div>
+    <div class="wrap">
+      <div class="card">
         <div class="card-head">
-          <h3>Hub airport progress</h3>
-          <div class="seg" id="hub-mode">
-            <button data-m="a" class="on">Airports</button>
-            <button data-m="e">CY23 enplanements</button>
-          </div>
+          <h3>Rail routes</h3>
         </div>
-        <div class="kpis hub-kpis" id="hub-kpis"></div>
-        <div class="svgbox"><svg id="ch-hub" class="ch-svg"></svg></div>
+        <div class="tbl-wrap"><table class="rt-table" id="rail-routes-table"></table></div>
       </div>
 
       <div class="card">
         <div class="card-head">
-          <h3 id="per-title">Airlines by period</h3>
-          <div class="seg" id="per-mode">
-            <button data-m="airline" class="on">Airlines</button>
-            <button data-m="airport">Airports</button>
-            <button data-m="aircraft">Aircraft</button>
-          </div>
+          <h3>Rail cities</h3>
         </div>
-        <div class="chips" id="lg-period"></div>
-        <div class="svgbox"><svg id="ch-period" class="ch-svg"></svg></div>
+        <div class="tbl-wrap"><table class="rt-table" id="rail-cities-table"></table></div>
       </div>
     </div>
   </section>

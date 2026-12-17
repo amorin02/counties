@@ -201,16 +201,16 @@ body {
 .popup-filter-btn:hover { background: var(--ink); color: #fff; }
 
 /* Map overlays */
-#timeline, #f-map-legend {
+#timeline, #f-map-legend, #rail-map-legend {
   position: absolute; bottom: 20px; left: 20px; z-index: 1000;
   background: rgba(255, 255, 255, 0.94); backdrop-filter: blur(4px);
   border: 1px solid var(--rule-strong); border-radius: 3px;
   font-size: 12.5px;
 }
 #timeline { width: 286px; padding: 14px 16px; }
-#f-map-legend { padding: 10px 14px; line-height: 1.7; min-width: 150px; }
-#f-map-legend b { display: block; margin-bottom: 2px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--mut); }
-#f-map-legend i { display: inline-block; width: 20px; height: 6px; margin-right: 8px; vertical-align: middle; }
+#f-map-legend, #rail-map-legend { padding: 10px 14px; line-height: 1.7; min-width: 150px; }
+#f-map-legend b, #rail-map-legend b { display: block; margin-bottom: 2px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--mut); }
+#f-map-legend i, #rail-map-legend i { display: inline-block; width: 20px; height: 6px; margin-right: 8px; vertical-align: middle; }
 
 #timeline .head { display: flex; align-items: center; justify-content: space-between; }
 #timeline .year { font-family: var(--serif); font-size: 22px; font-weight: 700; }
