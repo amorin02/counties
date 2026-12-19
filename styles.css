@@ -86,14 +86,14 @@ body {
 .highlights {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 16px 36px;
-  padding: 14px 0 16px;
+  gap: 20px 48px;
+  padding: 16px 0 18px;
   border-bottom: 1px solid var(--rule);
   font-size: 12.5px;
-  line-height: 1.55;
+  line-height: 1.6;
   color: var(--ink);
 }
-.hl-col { display: flex; flex-direction: column; gap: 6px; }
+.hl-col { display: flex; flex-direction: column; gap: 8px; }
 .hl-title {
   font-size: 11px;
   text-transform: uppercase;
@@ -102,14 +102,12 @@ body {
   font-weight: 700;
 }
 .hl-items {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 18px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 24px;
 }
 .hl-items > span {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 4px;
+  display: block;
 }
 
 /* ---- Summary main two-column grid ---- */

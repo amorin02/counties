@@ -1265,7 +1265,7 @@
     .filter(([st, s]) => st !== 'District of Columbia' && s.vis > 0)
     .map(([st, s]) => [st, s.vis, s.tot, s.vis / s.tot * 100])
     .sort((a, b) => b[1] - a[1] || b[3] - a[3] || a[0].localeCompare(b[0])).slice(0, 5)
-    .map(([st, v, t, pct], i) => `<tr><td class="rk">${i + 1}</td><td><b>${st}</b></td><td>${v} counties <span class="mut">(${v}/${t}, ${pct.toFixed(1)}%)</span></td></tr>`).join('') + '</tbody>';
+    .map(([st, v, t, pct], i) => `<tr><td class="rk">${i + 1}</td><td><b>${st}</b></td><td>${v} counties <span class="mut">(${pct.toFixed(1)}%)</span></td></tr>`).join('') + '</tbody>';
 
   const topRts = {};
   F.forEach((f) => { const k = `${f[6]} – ${f[7]}`; topRts[k] = (topRts[k] || 0) + 1; });
