@@ -82,24 +82,34 @@ body {
 }
 .kpi-s { font-size: 12px; color: var(--mut); line-height: 1.35; }
 
-/* ---- Compact highlights strip ---- */
+/* ---- Highlights strip ---- */
 .highlights {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 8px 28px;
-  padding: 10px 0 12px;
+  gap: 16px 36px;
+  padding: 14px 0 16px;
   border-bottom: 1px solid var(--rule);
   font-size: 12.5px;
-  line-height: 1.5;
+  line-height: 1.55;
   color: var(--ink);
 }
-.highlights .hl-label {
+.hl-col { display: flex; flex-direction: column; gap: 6px; }
+.hl-title {
   font-size: 11px;
   text-transform: uppercase;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.06em;
   color: var(--mut);
-  font-weight: 600;
-  margin-right: 6px;
+  font-weight: 700;
+}
+.hl-items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+}
+.hl-items > span {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
 }
 
 /* ---- Summary main two-column grid ---- */

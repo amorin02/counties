@@ -160,6 +160,11 @@
       STEPS.push({ ym: y * 100 + m, label: `${MONTHS[m - 1]} ${y}` });
     }
   }
+  const fmtYM = (ym) => {
+    if (!ym || !isFinite(ym)) return null;
+    if (ym <= dateData.baselineYear * 100 + 12) return `${dateData.baselineYear} or earlier`;
+    return `${MONTHS[(ym % 100) - 1]} ${Math.floor(ym / 100)}`;
+  };
   const cLevel = (rec, ym) => {
     for (let i = 0; i < LEVELS.length; i++) {
       const d = rec[LEVELS[i].key];
@@ -181,6 +186,7 @@
     maxBounds: [[18, -172], [72, -62]],
   }).setView([38.5, -96.5], 4);
   L.tileLayer(TILES, { attribution: ATTR }).addTo(countyMap);
+  countyMap.on('mouseout', () => { countyLayer.eachLayer((l) => l.closeTooltip()); hideTip(); });
 
   const countyLayer = L.geoJSON(geomData.geo, {
     style: (f) => {
@@ -193,11 +199,27 @@
       if (!rec) return;
       layer.bindTooltip(() => {
         const lv = cLevel(rec, STEPS[cIdx].ym);
-        if (lv < 0) return '';
+        if (lv < 0) return null;
+        const firstYM = LEVELS.reduce((min, L) => (rec[L.key] != null && rec[L.key] < min ? rec[L.key] : min), Infinity);
+        const firstStr = fmtYM(firstYM);
+        const statusDates = LEVELS
+          .filter((L) => rec[L.key] != null)
+          .map((L) => `<div><b>${esc(L.label)}:</b> ${fmtYM(rec[L.key])}</div>`)
+          .join('');
         return `<div class="tip-title">${esc(rec.n)}, ${esc(rec.st)}</div>` +
                `<div><b>Status:</b> ${LEVELS[lv].label}</div>` +
+               (firstStr ? `<div><b>First entered:</b> ${firstStr}</div>` : '') +
+               statusDates +
                `<div><b>Population:</b> ${nf(rec.p)}</div>`;
       }, { sticky: true });
+      layer.on('mouseover', () => {
+        hideTip();
+        if (cLevel(rec, STEPS[cIdx].ym) < 0) layer.closeTooltip();
+      });
+      layer.on('mouseout', () => {
+        layer.closeTooltip();
+        hideTip();
+      });
     }
   }).addTo(countyMap);
 
@@ -309,7 +331,7 @@
       if (lv >= 0) { s.vis += w; s.lv[lv] += w; }
     });
     const rows = Object.keys(bySt).map((st) => ({ st, pct: bySt[st].vis / bySt[st].tot * 100, ...bySt[st] }))
-      .sort((a, b) => b.pct - a.pct || (a.st < b.st ? -1 : 1));
+      .sort((a, b) => (cMetric === 'c' ? (b.vis - a.vis || b.pct - a.pct) : (b.pct - a.pct || b.vis - a.vis)) || (a.st < b.st ? -1 : 1));
     const rowH = 22, m = { l: W < 560 ? 110 : 145, r: 52, t: 22, b: 8 }, iw = W - m.l - m.r;
     const H = m.t + m.b + rows.length * rowH;
     svg.setAttribute('width', W); svg.setAttribute('height', H); svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
@@ -1059,11 +1081,6 @@
   const visStates = new Set(visCounties.map((r) => r.st).filter((st) => st !== 'District of Columbia')).size;
   const totalMiles = F.reduce((a, f) => a + flightMiles(f), 0);
 
-  const fmtYM = (ym) => {
-    if (!ym || !isFinite(ym)) return null;
-    if (ym <= dateData.baselineYear * 100 + 12) return `${dateData.baselineYear} or earlier`;
-    return `${MONTHS[(ym % 100) - 1]} ${Math.floor(ym / 100)}`;
-  };
 
   const stInfo = {};
   allCounties.forEach((r) => {
@@ -1111,10 +1128,33 @@
     ['Miles Flown', nf(totalMiles), `Since ${yMin}`],
   ].map(([l, v, s]) => `<div class="kpi"><div class="kpi-l">${l}</div><div class="kpi-v">${v}</div><div class="kpi-s">${s}</div></div>`).join('');
 
+  const statesComplete = Object.entries(stInfo)
+    .filter(([st, s]) => st !== 'District of Columbia' && s.tot > 0 && s.vis === s.tot)
+    .map(([st]) => st)
+    .sort();
+  const statesCompleteStr = statesComplete.length
+    ? `${statesComplete.length} (${statesComplete.map((st) => STATE_ABBR[st] || st).join(', ')})`
+    : '0';
+
   $('sum-highlights').innerHTML =
-    `<div><span class="hl-label">Counties</span><b>YTD:</b> +${cYTD} (${cPrev} in ${prevY}) &middot; <b>Over 500k:</b> ${big500Vis}/${big500Tot} &middot; <b>Largest remaining:</b> ${esc(largestRemCounties)}</div>` +
-    `<div><span class="hl-label">Flights</span><b>YTD:</b> +${fYTD} (${fPrev} in ${prevY}) &middot; <b>Top airports:</b> ${esc(topAps)} &middot; <b>Top airlines:</b> ${esc(topAirs)}` +
-    (remHubs ? ` &middot; <b>Largest remaining:</b> ${esc(remHubs)}` : '') + `</div>`;
+    `<div class="hl-col">` +
+      `<div class="hl-title">Counties</div>` +
+      `<div class="hl-items">` +
+        `<span><b>YTD:</b> +${cYTD} (${cPrev} in ${prevY})</span>` +
+        `<span><b>Over 500k:</b> ${big500Vis}/${big500Tot}</span>` +
+        `<span><b>States complete:</b> ${esc(statesCompleteStr)}</span>` +
+        `<span><b>Largest remaining:</b> ${esc(largestRemCounties)}</span>` +
+      `</div>` +
+    `</div>` +
+    `<div class="hl-col">` +
+      `<div class="hl-title">Flights</div>` +
+      `<div class="hl-items">` +
+        `<span><b>YTD:</b> +${fYTD} (${fPrev} in ${prevY})</span>` +
+        `<span><b>Top airports:</b> ${esc(topAps)}</span>` +
+        `<span><b>Top airlines:</b> ${esc(topAirs)}</span>` +
+        (remHubs ? `<span><b>Largest remaining:</b> ${esc(remHubs)}</span>` : '') +
+      `</div>` +
+    `</div>`;
 
   // Interactive static-time State Map tightly cropped to the Lower 48
   if ($('sum-state-map')) {
@@ -1222,9 +1262,10 @@
   drawSummaryYear();
 
   $('sum-states').innerHTML = '<tbody>' + Object.entries(stInfo)
-    .map(([st, s]) => [st, s.vis / s.tot * 100, s.vis, s.tot])
-    .sort((a, b) => b[1] - a[1]).slice(0, 5)
-    .map(([st, pct, v, t], i) => `<tr><td class="rk">${i + 1}</td><td><b>${st}</b></td><td>${v} / ${t} (${pct.toFixed(1)}%)</td></tr>`).join('') + '</tbody>';
+    .filter(([st, s]) => st !== 'District of Columbia' && s.vis > 0)
+    .map(([st, s]) => [st, s.vis, s.tot, s.vis / s.tot * 100])
+    .sort((a, b) => b[1] - a[1] || b[3] - a[3] || a[0].localeCompare(b[0])).slice(0, 5)
+    .map(([st, v, t, pct], i) => `<tr><td class="rk">${i + 1}</td><td><b>${st}</b></td><td>${v} counties <span class="mut">(${v}/${t}, ${pct.toFixed(1)}%)</span></td></tr>`).join('') + '</tbody>';
 
   const topRts = {};
   F.forEach((f) => { const k = `${f[6]} – ${f[7]}`; topRts[k] = (topRts[k] || 0) + 1; });
@@ -1577,6 +1618,7 @@
     renderRail();
   }
 
+  document.querySelectorAll('.ch-svg').forEach((s) => s.addEventListener('mouseleave', hideTip));
   let rt = null;
   window.addEventListener('resize', () => {
     clearTimeout(rt);
