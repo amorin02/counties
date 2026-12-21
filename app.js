@@ -93,6 +93,7 @@
   // ---- Tooltip ----
   const tip = $('ch-tip');
   function showTip(html, ev) {
+    if (!tip || !ev) return;
     tip.innerHTML = html;
     tip.style.display = 'block';
     const r = tip.getBoundingClientRect();
@@ -102,7 +103,7 @@
     tip.style.left = `${Math.max(8, x)}px`;
     tip.style.top = `${Math.max(8, y)}px`;
   }
-  const hideTip = () => { tip.style.display = 'none'; };
+  const hideTip = () => { if (tip) tip.style.display = 'none'; };
   const tipRow = (color, name, val, extra, hov) =>
     `<div class="tip-row${hov ? ' hov' : ''}"><span><span class="dot" style="background:${color}"></span>${esc(name)}</span><span>${val}${extra ? ` <span class="mut">${extra}</span>` : ''}</span></div>`;
 
@@ -189,7 +190,11 @@
     maxBounds: [[18, -172], [72, -62]],
   }).setView([38.5, -96.5], 4);
   L.tileLayer(TILES, { attribution: ATTR }).addTo(countyMap);
-  countyMap.on('mouseout', () => { countyLayer.eachLayer((l) => l.closeTooltip()); hideTip(); });
+  const closeAllCountyTips = () => {
+    countyLayer.eachLayer((l) => l.closeTooltip());
+    hideTip();
+  };
+  countyMap.on('mouseout dragstart zoomstart', closeAllCountyTips);
 
   const countyLayer = L.geoJSON(geomData.geo, {
     style: (f) => {
@@ -202,7 +207,7 @@
       if (!rec) return;
       layer.bindTooltip(() => {
         const lv = cLevel(rec, STEPS[cIdx].ym);
-        if (lv < 0) return null;
+        if (lv < 0) return '';
         const firstYM = LEVELS.reduce((min, L) => (rec[L.key] != null && rec[L.key] < min ? rec[L.key] : min), Infinity);
         const firstStr = fmtYM(firstYM);
         const statusDates = LEVELS
@@ -215,7 +220,10 @@
                statusDates +
                `<div><b>Population:</b> ${nf(rec.p)}</div>`;
       }, { sticky: true });
-      layer.on('mouseover', () => {
+      layer.on('tooltipopen', () => {
+        if (cLevel(rec, STEPS[cIdx].ym) < 0) layer.closeTooltip();
+      });
+      layer.on('mouseover mousemove', () => {
         hideTip();
         if (cLevel(rec, STEPS[cIdx].ym) < 0) layer.closeTooltip();
       });
@@ -1992,12 +2000,38 @@
           sp.textContent = trip.dir === 'N' ? '↑' : '↓'; cell.appendChild(sp);
         }
       }
+      const buildNydcTip = (title, trips) => {
+        const n = trips.length;
+        const nNB = trips.filter((t) => t.dir === 'N').length;
+        const nSB = n - nNB;
+        const last = trips[trips.length - 1];
+        const lastLine = last
+          ? `<div class="tip-line"><b>Latest:</b> ${fmtDate(last.d)} (${last.dir === 'N' ? 'NB' : 'SB'})${last.note ? ` &mdash; ${esc(last.note)}` : ''}</div>`
+          : '';
+        return `<div class="tip-title">${esc(title)}</div>` +
+               `<div class="tip-line"><b>${n}</b> leg${n === 1 ? '' : 's'} &middot; ${nNB} NB / ${nSB} SB</div>` +
+               lastLine;
+      };
       ['Train', 'Car', 'Bus'].forEach((m) => {
         if (!counts[m]) return;
-        L.polyline(TRUNKS[m], { color: sampleRamp(m, counts[m], MAX_MODE[m]), weight: 2 + (counts[m] / Math.max(1, MAX_MODE[m])) * 4.5, opacity: 0.72, interactive: false }).addTo(staticLayer);
+        const mTrips = TRIPS.filter((t) => t.ms <= simMs && t.m === m);
+        const col = sampleRamp(m, counts[m], MAX_MODE[m]);
+        const wt = 2 + (counts[m] / Math.max(1, MAX_MODE[m])) * 4.5;
+        const vis = L.polyline(TRUNKS[m], { color: col, weight: wt, opacity: 0.72, interactive: false }).addTo(staticLayer);
+        const hit = L.polyline(TRUNKS[m], { color: col, weight: Math.max(16, wt + 10), opacity: 0, interactive: true }).addTo(staticLayer);
+        hit.bindTooltip(buildNydcTip(m, mTrips), { sticky: true });
+        hit.on('mouseover', () => { vis.setStyle({ weight: wt + 2.2, opacity: 0.98 }); vis.bringToFront(); renderNydcHover(m, null); });
+        hit.on('mouseout', () => { vis.setStyle({ weight: wt, opacity: 0.72 }); renderNydcHover(null, null); });
       });
       Object.entries(carriers).forEach(([c, n]) => {
-        L.polyline(TRUNKS['Plane:' + c], { color: NYDC_CARRIER_COLORS[c] || '#0052cc', weight: 1.5 + n * 0.65, opacity: 0.68, dashArray: '5, 6', interactive: false }).addTo(staticLayer);
+        const cTrips = TRIPS.filter((t) => t.ms <= simMs && t.m === 'Plane' && t.c === c);
+        const col = NYDC_CARRIER_COLORS[c] || '#0052cc';
+        const wt = 1.5 + n * 0.65;
+        const vis = L.polyline(TRUNKS['Plane:' + c], { color: col, weight: wt, opacity: 0.68, dashArray: '5, 6', interactive: false }).addTo(staticLayer);
+        const hit = L.polyline(TRUNKS['Plane:' + c], { color: col, weight: Math.max(16, wt + 10), opacity: 0, interactive: true }).addTo(staticLayer);
+        hit.bindTooltip(buildNydcTip(`Plane · ${c}`, cTrips), { sticky: true });
+        hit.on('mouseover', () => { vis.setStyle({ weight: wt + 2.2, opacity: 0.98 }); vis.bringToFront(); renderNydcHover('Plane', c); });
+        hit.on('mouseout', () => { vis.setStyle({ weight: wt, opacity: 0.68 }); renderNydcHover(null, null); });
       });
       ['Train', 'Car', 'Plane', 'Bus'].forEach((m) => {
         $('nydc-bar-' + m).style.width = `${(counts[m] / GLOBAL_MAX) * 100}%`;
