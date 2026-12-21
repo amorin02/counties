@@ -118,7 +118,7 @@
   $('updated').textContent = `Updated ${dateData.updated}`;
 
   // ---- Tab switching ----
-  let sumMap = null, countyMap = null, flightMap = null, railMap = null;
+  let sumMap = null, countyMap = null, flightMap = null, railMap = null, nydcMap = null, renderNydc = null;
   let countyMapFitted = false;
   function switchTab(name, skipCountyFit) {
     document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === name));
@@ -140,6 +140,9 @@
     }
     if (name === 'rail' && railMap) {
       setTimeout(() => { railMap.invalidateSize(); renderRail(); }, 50);
+    }
+    if (name === 'nydc' && nydcMap) {
+      setTimeout(() => { nydcMap.invalidateSize(); if (renderNydc) renderNydc(); }, 50);
     }
   }
   document.querySelectorAll('#tabs button').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
@@ -1616,6 +1619,347 @@
       else if (b.dataset.rview === 'eu') railMap.flyTo([48.8, 10.0], 5);
     }));
     renderRail();
+  }
+
+
+  // =========================================================================
+  // NY–DC CORRIDOR (LOCAL, NO EXCEL LOADER)
+  // =========================================================================
+  if ($('nydc-map')) {
+    const NYDC_START_MS = Date.UTC(2018, 0, 1);
+    const NYDC_SPLIT_MS = Date.UTC(2021, 0, 1);
+    const NYDC_MS_PER_DAY = 86400000;
+    const NYDC_TRAVEL_MS = 1400, NYDC_CONN_TRAVEL_MS = 2600, NYDC_FADE_MS = 700, NYDC_CONN_FADE_MS = 3200;
+    const NYDC_NOTE_HOLD_MS = 2800, NYDC_NOTE_FADE_MS = 500;
+    const NYDC_MODE_COLORS = { Train: '#1b4b8a', Car: '#c0392b', Bus: '#0f766e' };
+    const NYDC_CARRIER_COLORS = { American: '#007a33', JetBlue: '#0052cc', United: '#00a3ff', Delta: '#b0003a' };
+    const NYDC_RAMPS = {
+      Train: ['#b8d0ff', '#4f86f7', '#1b4b8a', '#091e42'],
+      Car: ['#ffd1c9', '#f06553', '#c0392b', '#6e140f'],
+      Bus: ['#b7f0e6', '#2ec4b6', '#0f766e', '#06423d'],
+    };
+    const NYDC_HUBS = {
+      NYC: [40.7506, -73.9936], DC: [38.8974, -77.0063], ORD: [41.9742, -87.9073],
+      PHX: [33.4373, -112.0078], DUB: [53.4264, -6.2499],
+    };
+    const NYDC_BOUNDS = L.latLngBounds([[38.4, -77.6], [41.1, -73.4]]);
+
+    const lerpHex = (a, b, t) => {
+      const A = [parseInt(a.slice(1, 3), 16), parseInt(a.slice(3, 5), 16), parseInt(a.slice(5, 7), 16)];
+      const B = [parseInt(b.slice(1, 3), 16), parseInt(b.slice(3, 5), 16), parseInt(b.slice(5, 7), 16)];
+      return `rgb(${Math.round(A[0] + (B[0] - A[0]) * t)},${Math.round(A[1] + (B[1] - A[1]) * t)},${Math.round(A[2] + (B[2] - A[2]) * t)})`;
+    };
+    const sampleRamp = (mode, count, maxCount) => {
+      const s = NYDC_RAMPS[mode] || NYDC_RAMPS.Train;
+      const t = Math.max(0, Math.min(1, maxCount <= 1 ? 0.5 : (count - 1) / (maxCount - 1)));
+      const pos = t * (s.length - 1), i = Math.min(s.length - 2, Math.floor(pos));
+      return lerpHex(s[i], s[i + 1], pos - i);
+    };
+    const buildTrunk = (p0, p1, lonOff, latOff, segs = 48) => Array.from({ length: segs + 1 }, (_, i) => {
+      const t = i / segs, tap = Math.sin(Math.PI * t);
+      return [p0[0] + (p1[0] - p0[0]) * t + latOff * tap, p0[1] + (p1[1] - p0[1]) * t + lonOff * tap];
+    });
+    const buildArc = (p0, p1, lonOff, latOff, segs = 48) => Array.from({ length: segs + 1 }, (_, i) => {
+      const t = i / segs, u = 1 - t;
+      return [
+        u * u * p0[0] + 2 * u * t * ((p0[0] + p1[0]) / 2 + latOff) + t * t * p1[0],
+        u * u * p0[1] + 2 * u * t * ((p0[1] + p1[1]) / 2 + lonOff) + t * t * p1[1],
+      ];
+    });
+    const buildGC = (p0, p1, segs = 48) => {
+      const toR = Math.PI / 180, toD = 180 / Math.PI;
+      const la1 = p0[0] * toR, lo1 = p0[1] * toR, la2 = p1[0] * toR, lo2 = p1[1] * toR;
+      const d = 2 * Math.asin(Math.sqrt(Math.sin((la2 - la1) / 2) ** 2 + Math.cos(la1) * Math.cos(la2) * Math.sin((lo2 - lo1) / 2) ** 2));
+      if (d < 1e-6) return [p0, p1];
+      return Array.from({ length: segs + 1 }, (_, i) => {
+        const f = i / segs, A = Math.sin((1 - f) * d) / Math.sin(d), B = Math.sin(f * d) / Math.sin(d);
+        const x = A * Math.cos(la1) * Math.cos(lo1) + B * Math.cos(la2) * Math.cos(lo2);
+        const y = A * Math.cos(la1) * Math.sin(lo1) + B * Math.cos(la2) * Math.sin(lo2);
+        const z = A * Math.sin(la1) + B * Math.sin(la2);
+        return [Math.atan2(z, Math.hypot(x, y)) * toD, Math.atan2(y, x) * toD];
+      });
+    };
+    const slicePts = (pts, frac) => {
+      if (frac <= 0) return [];
+      if (frac >= 1) return pts;
+      const pos = frac * (pts.length - 1), idx = Math.floor(pos), rem = pos - idx;
+      const out = pts.slice(0, idx + 1);
+      if (idx < pts.length - 1 && rem > 0) {
+        const a = pts[idx], b = pts[idx + 1];
+        out.push([a[0] + (b[0] - a[0]) * rem, a[1] + (b[1] - a[1]) * rem]);
+      }
+      return out;
+    };
+
+    const TRUNKS = {
+      Train: buildTrunk(NYDC_HUBS.NYC, NYDC_HUBS.DC, -0.14, 0.04),
+      Car: buildTrunk(NYDC_HUBS.NYC, NYDC_HUBS.DC, 0, 0),
+      Bus: buildTrunk(NYDC_HUBS.NYC, NYDC_HUBS.DC, 0.14, -0.04),
+      'Plane:American': buildArc(NYDC_HUBS.NYC, NYDC_HUBS.DC, 0.55, -0.28),
+      'Plane:JetBlue': buildArc(NYDC_HUBS.NYC, NYDC_HUBS.DC, 1.1, -0.56),
+      'Plane:United': buildArc(NYDC_HUBS.NYC, NYDC_HUBS.DC, -0.55, 0.28),
+      'Plane:Delta': buildArc(NYDC_HUBS.NYC, NYDC_HUBS.DC, -1.1, 0.56),
+    };
+
+    const RAW_TRIPS = [
+      { d: '2018-01-04', m: 'Train', dir: 'S', note: 'American Historical Association Conference' },
+      { d: '2018-01-07', m: 'Train', dir: 'N' },
+      { d: '2018-09-08', m: 'Car', dir: 'S' }, { d: '2018-09-11', m: 'Car', dir: 'N' },
+      { d: '2019-08-08', m: 'Car', dir: 'S' }, { d: '2019-10-12', m: 'Car', dir: 'S' }, { d: '2019-10-15', m: 'Car', dir: 'N' },
+      { d: '2021-01-01', m: 'Car', dir: 'S', note: 'Move to DC' }, { d: '2021-01-04', m: 'Car', dir: 'N' }, { d: '2021-01-10', m: 'Car', dir: 'S' },
+      { d: '2021-01-29', m: 'Train', dir: 'N' }, { d: '2021-02-03', m: 'Train', dir: 'S' }, { d: '2021-02-26', m: 'Train', dir: 'N' },
+      { d: '2021-03-01', m: 'Train', dir: 'S' }, { d: '2021-03-28', m: 'Car', dir: 'N' }, { d: '2021-04-01', m: 'Train', dir: 'S' },
+      { d: '2021-05-28', m: 'Car', dir: 'N', note: 'SHIP' }, { d: '2021-06-04', m: 'Car', dir: 'S' }, { d: '2021-07-10', m: 'Train', dir: 'N' },
+      { d: '2021-08-22', m: 'Car', dir: 'S', note: 'Sophomore Year' }, { d: '2021-11-23', m: 'Car', dir: 'N' }, { d: '2021-11-28', m: 'Car', dir: 'S' },
+      { d: '2021-12-18', m: 'Train', dir: 'N' }, { d: '2022-01-23', m: 'Car', dir: 'S' },
+      { d: '2022-03-05', m: 'Plane', c: 'Delta', dir: 'N', note: 'To Dublin (Spring Break)', connAfter: ['NYC', 'DUB', '#b0003a'] },
+      { d: '2022-04-14', m: 'Car', dir: 'N' }, { d: '2022-04-18', m: 'Car', dir: 'S' }, { d: '2022-05-22', m: 'Car', dir: 'N' },
+      { d: '2022-08-19', m: 'Train', dir: 'S', note: 'Junior Year' }, { d: '2022-10-06', m: 'Train', dir: 'N' }, { d: '2022-10-11', m: 'Train', dir: 'S' },
+      { d: '2022-11-23', m: 'Car', dir: 'N' }, { d: '2022-11-27', m: 'Car', dir: 'S' }, { d: '2022-12-16', m: 'Train', dir: 'N' },
+      { d: '2023-01-09', m: 'Car', dir: 'S' }, { d: '2023-02-17', m: 'Train', dir: 'N' }, { d: '2023-02-21', m: 'Train', dir: 'S' },
+      { d: '2023-03-08', m: 'Train', dir: 'N' }, { d: '2023-03-13', m: 'Train', dir: 'S' }, { d: '2023-05-13', m: 'Car', dir: 'N' },
+      { d: '2023-08-18', m: 'Car', dir: 'S', note: 'Senior Year' }, { d: '2023-09-01', m: 'Train', dir: 'N' }, { d: '2023-09-04', m: 'Train', dir: 'S' },
+      { d: '2023-12-02', m: 'Train', dir: 'N' }, { d: '2023-12-03', m: 'Train', dir: 'S' }, { d: '2023-12-17', m: 'Car', dir: 'N' },
+      { d: '2024-01-07', m: 'Car', dir: 'S' }, { d: '2024-01-12', m: 'Train', dir: 'N' }, { d: '2024-01-15', m: 'Train', dir: 'S' },
+      { d: '2024-02-14', m: 'Train', dir: 'N', note: "Valentine's Day Trip" }, { d: '2024-02-14', m: 'Train', dir: 'S' },
+      { d: '2024-02-22', m: 'Train', dir: 'N' }, { d: '2024-02-25', m: 'Train', dir: 'S' }, { d: '2024-03-02', m: 'Train', dir: 'N' },
+      { d: '2024-04-06', m: 'Train', dir: 'N', note: 'Olivia Rodrigo Concert' }, { d: '2024-04-09', m: 'Train', dir: 'S' },
+      { d: '2024-05-13', m: 'Car', dir: 'N' }, { d: '2024-05-15', m: 'Car', dir: 'S' }, { d: '2024-05-26', m: 'Car', dir: 'N', note: 'Move to New York' },
+      { d: '2024-08-31', m: 'Train', dir: 'S' }, { d: '2024-09-02', m: 'Plane', c: 'American', dir: 'N' },
+      { d: '2024-09-21', m: 'Train', dir: 'S' }, { d: '2024-09-22', m: 'Train', dir: 'N' },
+      { d: '2024-11-08', m: 'Train', dir: 'S', note: 'Eastern Shore Vacation' }, { d: '2024-11-10', m: 'Train', dir: 'N' },
+      { d: '2024-12-08', m: 'Train', dir: 'N' }, { d: '2024-12-14', m: 'Plane', c: 'American', dir: 'S' }, { d: '2024-12-15', m: 'Bus', dir: 'N' },
+      { d: '2025-02-01', m: 'Train', dir: 'N' }, { d: '2025-02-01', m: 'Train', dir: 'S' }, { d: '2025-02-07', m: 'Train', dir: 'S' }, { d: '2025-02-10', m: 'Bus', dir: 'N' },
+      { d: '2025-02-17', m: 'Plane', c: 'United', dir: 'N', connBefore: ['ORD', 'DC', '#00a3ff'] },
+      { d: '2025-03-04', m: 'Plane', c: 'United', dir: 'N', connBefore: ['PHX', 'DC', '#00a3ff'] },
+      { d: '2025-03-22', m: 'Plane', c: 'American', dir: 'S', note: 'The Age of Innocence' }, { d: '2025-03-23', m: 'Bus', dir: 'N' },
+      { d: '2025-04-25', m: 'Train', dir: 'S' }, { d: '2025-04-27', m: 'Train', dir: 'N' },
+      { d: '2025-08-25', m: 'Train', dir: 'S' }, { d: '2025-08-26', m: 'Plane', c: 'JetBlue', dir: 'N', note: 'JetBlue 25 for 25' },
+      { d: '2025-08-31', m: 'Plane', c: 'JetBlue', dir: 'S' }, { d: '2025-09-01', m: 'Bus', dir: 'N' },
+      { d: '2025-10-20', m: 'Plane', c: 'JetBlue', dir: 'S', note: 'Into the Widerness', connBefore: ['DUB', 'NYC', '#0052cc'] },
+      { d: '2025-12-12', m: 'Train', dir: 'S', note: "Elf Night '26" }, { d: '2025-12-13', m: 'Train', dir: 'N' },
+      { d: '2026-02-07', m: 'Plane', c: 'American', dir: 'S' }, { d: '2026-02-08', m: 'Plane', c: 'American', dir: 'N' },
+      { d: '2026-05-15', m: 'Train', dir: 'S', note: "Ava's Graduation" }, { d: '2026-05-16', m: 'Bus', dir: 'N' },
+      { d: '2026-11-08', m: 'Plane', c: 'American', dir: 'S', note: 'Post-Paris' }, { d: '2026-11-08', m: 'Plane', c: 'JetBlue', dir: 'N' },
+      { d: '2026-12-19', m: 'Train', dir: 'S', note: "Elf Night '26" }, { d: '2026-12-20', m: 'Plane', c: 'American', dir: 'N' },
+    ];
+
+    const TRIPS = RAW_TRIPS.map((t) => {
+      const [y, mo, da] = t.d.split('-').map(Number);
+      const basePts = t.m === 'Plane' ? (TRUNKS['Plane:' + t.c] || TRUNKS['Plane:American']) : (TRUNKS[t.m] || TRUNKS.Car);
+      return {
+        ...t, y, mo: mo - 1, ms: Date.UTC(y, mo - 1, da),
+        pts: t.dir === 'N' ? basePts.slice().reverse() : basePts,
+        color: t.m === 'Plane' ? (NYDC_CARRIER_COLORS[t.c] || '#0052cc') : (NYDC_MODE_COLORS[t.m] || '#1b4b8a'),
+      };
+    });
+
+    const MAX_MODE = {
+      Train: TRIPS.filter((t) => t.m === 'Train').length,
+      Car: TRIPS.filter((t) => t.m === 'Car').length,
+      Plane: TRIPS.filter((t) => t.m === 'Plane').length,
+      Bus: TRIPS.filter((t) => t.m === 'Bus').length,
+    };
+    const GLOBAL_MAX = Math.max(...Object.values(MAX_MODE), 1);
+    const END_MS = Math.max(Date.UTC(2026, 11, 20), TRIPS[TRIPS.length - 1].ms);
+    const TOTAL_MS = Math.max(1, END_MS - NYDC_START_MS);
+    $('nydc-end-year-label').textContent = new Date(END_MS).getUTCFullYear();
+
+    nydcMap = L.map('nydc-map', {
+      zoomControl: false, dragging: false, scrollWheelZoom: false,
+      doubleClickZoom: false, boxZoom: false, keyboard: false, touchZoom: false,
+      maxBounds: NYDC_BOUNDS, maxBoundsViscosity: 1.0,
+    });
+    L.tileLayer(TILES, { attribution: ATTR, maxZoom: 20, minZoom: 2 }).addTo(nydcMap);
+    const lockView = () => {
+      nydcMap.fitBounds(NYDC_BOUNDS, { padding: [24, 24], animate: false });
+      const z = nydcMap.getZoom();
+      nydcMap.setMinZoom(z); nydcMap.setMaxZoom(z);
+    };
+    lockView();
+
+    // Dedicated panes so newer notes & tooltips never sit underneath older events
+    const dotsPane = nydcMap.createPane('nydcDotsPane');
+    dotsPane.style.zIndex = '750';
+    dotsPane.style.pointerEvents = 'none';
+    const notePane = nydcMap.createPane('nydcNotePane');
+    notePane.style.zIndex = '900';
+    notePane.style.pointerEvents = 'none';
+    const tipPane = nydcMap.getPane('tooltipPane');
+    if (tipPane) tipPane.style.zIndex = '1000';
+
+    const staticLayer = L.layerGroup().addTo(nydcMap);
+    const lineLayer = L.layerGroup().addTo(nydcMap);
+    const dotLayer = L.layerGroup(null, { pane: 'nydcDotsPane' }).addTo(nydcMap);
+    const noteLayer = L.layerGroup(null, { pane: 'nydcNotePane' }).addTo(nydcMap);
+
+    const calEl = $('nydc-calendar'), calCells = {};
+    [...new Set(TRIPS.map((t) => t.y))].sort().forEach((y) => {
+      const row = document.createElement('div'); row.className = 'cal-year';
+      const lbl = document.createElement('div'); lbl.className = 'cal-year-num'; lbl.textContent = y;
+      const months = document.createElement('div'); months.className = 'cal-months';
+      for (let m = 0; m < 12; m++) {
+        const cell = document.createElement('div'); cell.className = 'cal-cell';
+        calCells[`${y}-${m}`] = cell; months.appendChild(cell);
+      }
+      row.append(lbl, months); calEl.appendChild(row);
+    });
+
+    let simMs = NYDC_START_MS, playing = false, speedMult = 1, lastFrame = null;
+    let lastTripIdx = -1, noteSeq = 1000;
+    let pulses = [], notes = [];
+
+    const spawnNote = (trip, startWall) => {
+      if (!trip.note) return;
+      const fracs = [0.2, 0.38, 0.54, 0.7, 0.82, 0.28, 0.46, 0.62];
+      const slot = noteSeq++;
+      const pt = trip.pts[Math.min(trip.pts.length - 1, Math.round(fracs[slot % fracs.length] * (trip.pts.length - 1)))];
+      const sideRight = trip.m === 'Plane' ? (trip.c === 'American' || trip.c === 'JetBlue') : (slot % 2 === 0);
+      const lonOff = trip.m === 'Plane' ? (sideRight ? 0.24 : -0.24) : (sideRight ? 0.45 : -0.45);
+      const html = `<div class="note-callout ${sideRight ? 'side-right' : 'side-left'}">` +
+        `<div class="note-meta"><span class="note-dot" style="background:${trip.color}"></span><span>${fmtDate(trip.d)}</span></div>` +
+        `<div class="note-text">${esc(trip.note)}</div></div>`;
+      const marker = L.marker([pt[0], pt[1] + lonOff], {
+        pane: 'nydcNotePane',
+        zIndexOffset: slot,
+        icon: L.divIcon({ className: '', html, iconSize: [0, 0], iconAnchor: [0, 0] }),
+        interactive: false,
+      }).addTo(noteLayer);
+      marker.setZIndexOffset(slot);
+      notes.push({ marker, startWall, holdMs: NYDC_NOTE_HOLD_MS, fadeMs: NYDC_NOTE_FADE_MS, shown: false });
+    };
+
+    const spawnPulse = (pts, color, startWall, travelMs, fadeMs, isConn, isPlane) => {
+      const line = L.polyline([], {
+        color, weight: isConn ? 1.5 : 3, opacity: isConn ? 0.85 : 0.92,
+        dashArray: (isConn || isPlane) ? '5, 6' : null, lineCap: 'round', interactive: false,
+      }).addTo(lineLayer);
+      const dot = L.circleMarker(pts[0], {
+        pane: 'nydcDotsPane', radius: isConn ? 2.8 : 3.5, color: '#0f172a', weight: 1,
+        fillColor: color, fillOpacity: 1, opacity: 0, interactive: false,
+      }).addTo(dotLayer);
+      pulses.push({ pts, startWall, travelMs, fadeMs, isConn, line, dot });
+    };
+
+    const launchTrip = (trip, wallNow) => {
+      const off = trip.connBefore ? NYDC_CONN_TRAVEL_MS : 0;
+      if (trip.connBefore) spawnPulse(buildGC(NYDC_HUBS[trip.connBefore[0]], NYDC_HUBS[trip.connBefore[1]]), trip.connBefore[2], wallNow, NYDC_CONN_TRAVEL_MS, NYDC_CONN_FADE_MS, true, true);
+      spawnPulse(trip.pts, trip.color, wallNow + off, NYDC_TRAVEL_MS, NYDC_FADE_MS, false, trip.m === 'Plane');
+      spawnNote(trip, wallNow + off);
+      if (trip.connAfter) spawnPulse(buildGC(NYDC_HUBS[trip.connAfter[0]], NYDC_HUBS[trip.connAfter[1]]), trip.connAfter[2], wallNow + off + NYDC_TRAVEL_MS, NYDC_CONN_TRAVEL_MS, NYDC_CONN_FADE_MS, true, true);
+    };
+
+    const renderStatic = () => {
+      staticLayer.clearLayers();
+      const counts = { Train: 0, Car: 0, Plane: 0, Bus: 0 }, carriers = {};
+      let nb = 0, sb = 0;
+      Object.values(calCells).forEach((c) => { c.innerHTML = ''; c.classList.remove('active'); });
+      const cur = new Date(simMs);
+      if (calCells[`${cur.getUTCFullYear()}-${cur.getUTCMonth()}`]) calCells[`${cur.getUTCFullYear()}-${cur.getUTCMonth()}`].classList.add('active');
+      for (const trip of TRIPS) {
+        if (trip.ms > simMs) break;
+        counts[trip.m]++;
+        if (trip.m === 'Plane') carriers[trip.c] = (carriers[trip.c] || 0) + 1;
+        if (trip.dir === 'N') nb++; else sb++;
+        const cell = calCells[`${trip.y}-${trip.mo}`];
+        if (cell && cell.children.length < 4) {
+          const sp = document.createElement('span'); sp.className = 'cal-dot'; sp.style.color = trip.color;
+          sp.textContent = trip.dir === 'N' ? '↑' : '↓'; cell.appendChild(sp);
+        }
+      }
+      ['Train', 'Car', 'Bus'].forEach((m) => {
+        if (!counts[m]) return;
+        L.polyline(TRUNKS[m], { color: sampleRamp(m, counts[m], MAX_MODE[m]), weight: 2 + (counts[m] / Math.max(1, MAX_MODE[m])) * 4.5, opacity: 0.72, interactive: false }).addTo(staticLayer);
+      });
+      Object.entries(carriers).forEach(([c, n]) => {
+        L.polyline(TRUNKS['Plane:' + c], { color: NYDC_CARRIER_COLORS[c] || '#0052cc', weight: 1.5 + n * 0.65, opacity: 0.68, dashArray: '5, 6', interactive: false }).addTo(staticLayer);
+      });
+      ['Train', 'Car', 'Plane', 'Bus'].forEach((m) => {
+        $('nydc-bar-' + m).style.width = `${(counts[m] / GLOBAL_MAX) * 100}%`;
+        $('nydc-cnt-' + m).textContent = counts[m];
+      });
+      $('nydc-bar-NB').style.width = `${(nb / TRIPS.length) * 100}%`;
+      $('nydc-bar-SB').style.width = `${(sb / TRIPS.length) * 100}%`;
+      $('nydc-total-line').style.left = `${Math.min(99.5, ((nb + sb) / TRIPS.length) * 100)}%`;
+      $('nydc-cnt-NB').textContent = nb; $('nydc-cnt-SB').textContent = sb; $('nydc-cnt-TOTAL').textContent = nb + sb;
+      $('nydc-total-legs-title').textContent = `${nb + sb} Total Legs`;
+    };
+
+    const updateUI = () => {
+      const d = new Date(simMs);
+      const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+      $('nydc-date-readout').textContent = `${months[d.getUTCMonth()]} ${d.getUTCDate()}, ${d.getUTCFullYear()}`;
+      $('nydc-scrubber').value = Math.max(0, Math.min(1, (simMs - NYDC_START_MS) / TOTAL_MS));
+    };
+
+    const seekTo = (ms) => {
+      simMs = Math.max(NYDC_START_MS, Math.min(END_MS, ms));
+      lineLayer.clearLayers(); dotLayer.clearLayers(); noteLayer.clearLayers();
+      pulses = []; notes = []; lastTripIdx = -1;
+      while (lastTripIdx + 1 < TRIPS.length && TRIPS[lastTripIdx + 1].ms <= simMs) lastTripIdx++;
+      renderStatic(); updateUI();
+    };
+
+    const tick = (wallNow) => {
+      if (lastFrame === null) lastFrame = wallNow;
+      const dt = Math.min(0.05, (wallNow - lastFrame) / 1000);
+      lastFrame = wallNow;
+      if (playing) {
+        const rate = (simMs < NYDC_SPLIT_MS ? 210 : 62) * speedMult;
+        simMs += dt * rate * NYDC_MS_PER_DAY;
+        if (simMs >= END_MS) { simMs = END_MS; playing = false; $('nydc-play-btn').textContent = 'Replay'; }
+        let changed = false;
+        while (lastTripIdx + 1 < TRIPS.length && TRIPS[lastTripIdx + 1].ms <= simMs) {
+          lastTripIdx++; launchTrip(TRIPS[lastTripIdx], wallNow); changed = true;
+        }
+        if (changed) renderStatic();
+        updateUI();
+      }
+      pulses = pulses.filter((p) => {
+        const e = wallNow - p.startWall;
+        if (e <= 0) return true;
+        if (e < p.travelMs) {
+          const t = e / p.travelMs, f = t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
+          const seg = slicePts(p.pts, f);
+          p.line.setLatLngs(seg);
+          if (seg.length) { p.dot.setLatLng(seg[seg.length - 1]); p.dot.setStyle({ opacity: 1, fillOpacity: 1 }); }
+          return true;
+        }
+        if (e - p.travelMs < p.fadeMs) {
+          p.line.setLatLngs(p.pts);
+          p.line.setStyle({ opacity: (1 - (e - p.travelMs) / p.fadeMs) * (p.isConn ? 0.85 : 0.92) });
+          p.dot.setStyle({ opacity: 0, fillOpacity: 0 });
+          return true;
+        }
+        lineLayer.removeLayer(p.line); dotLayer.removeLayer(p.dot); return false;
+      });
+      notes = notes.filter((n) => {
+        const e = wallNow - n.startWall;
+        if (e < 0) return true;
+        const card = n.marker.getElement()?.querySelector('.note-callout');
+        if (!n.shown && card) { card.classList.add('visible'); n.shown = true; }
+        if (e < n.holdMs) return true;
+        if (e < n.holdMs + n.fadeMs) { if (card) card.classList.remove('visible'); return true; }
+        noteLayer.removeLayer(n.marker); return false;
+      });
+      requestAnimationFrame(tick);
+    };
+
+    $('nydc-play-btn').addEventListener('click', () => {
+      if (simMs >= END_MS) seekTo(NYDC_START_MS);
+      playing = !playing; $('nydc-play-btn').textContent = playing ? 'Pause' : 'Play'; lastFrame = null;
+    });
+    $('nydc-speed-btn').addEventListener('click', () => {
+      speedMult = speedMult === 1 ? 2 : 1;
+      $('nydc-speed-btn').textContent = `${speedMult}x`;
+      $('nydc-speed-btn').classList.toggle('is-fast', speedMult === 2);
+    });
+    $('nydc-scrubber').addEventListener('input', (e) => {
+      playing = false; $('nydc-play-btn').textContent = 'Play';
+      seekTo(NYDC_START_MS + parseFloat(e.target.value) * TOTAL_MS);
+    });
+    renderNydc = () => { lockView(); renderStatic(); updateUI(); };
+    renderStatic(); updateUI(); requestAnimationFrame(tick);
   }
 
   document.querySelectorAll('.ch-svg').forEach((s) => s.addEventListener('mouseleave', hideTip));

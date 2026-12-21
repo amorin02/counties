@@ -15,6 +15,7 @@
       <button data-tab="counties">Counties</button>
       <button data-tab="flights">Flights</button>
       <button data-tab="rail">Rail</button>
+      <button data-tab="nydc">NY–DC</button>
     </nav>
     <div class="updated" id="updated"></div>
   </header>
@@ -214,6 +215,83 @@
         </div>
         <div class="tbl-wrap"><table class="rt-table" id="rail-cities-table"></table></div>
       </div>
+    </div>
+  </section>
+
+
+  <!-- ==================== NY–DC CORRIDOR TAB ==================== -->
+  <section id="tab-nydc" class="tab-panel">
+    <div class="nydc-topbar">
+      <div class="brand">NY–DC Corridor</div>
+      <button id="nydc-play-btn" type="button">Play</button>
+      <button id="nydc-speed-btn" type="button" title="Toggle playback speed">1x</button>
+      <div id="nydc-date-readout">Jan 1, 2018</div>
+      <div class="scrubber-wrap">
+        <span class="year-label">2018</span>
+        <input id="nydc-scrubber" type="range" min="0" max="1" step="0.0005" value="0" />
+        <span id="nydc-end-year-label" class="year-label">2026</span>
+      </div>
+    </div>
+
+    <div class="nydc-main">
+      <aside class="nydc-sidebar">
+        <section>
+          <div class="bars">
+            <div class="bar-row">
+              <div class="bar-label">Train</div>
+              <div class="bar-track"><div id="nydc-bar-Train" class="bar-fill" style="background: linear-gradient(90deg, #b8d0ff, #4f86f7, #1b4b8a);"></div></div>
+              <div id="nydc-cnt-Train" class="bar-count">0</div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-label">Car</div>
+              <div class="bar-track"><div id="nydc-bar-Car" class="bar-fill" style="background: linear-gradient(90deg, #ffd1c9, #f06553, #c0392b);"></div></div>
+              <div id="nydc-cnt-Car" class="bar-count">0</div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-label">Plane</div>
+              <div class="bar-track"><div id="nydc-bar-Plane" class="bar-fill" style="background: linear-gradient(90deg, #007a33, #0052cc, #00a3ff, #b0003a);"></div></div>
+              <div id="nydc-cnt-Plane" class="bar-count">0</div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-label">Bus</div>
+              <div class="bar-track"><div id="nydc-bar-Bus" class="bar-fill" style="background: linear-gradient(90deg, #b7f0e6, #2ec4b6, #0f766e);"></div></div>
+              <div id="nydc-cnt-Bus" class="bar-count">0</div>
+            </div>
+          </div>
+        </section>
+
+        <section>
+          <div id="nydc-total-legs-title" class="section-title">0 Total Legs</div>
+          <div class="nbsb-wrap">
+            <div class="nbsb-track">
+              <div id="nydc-bar-NB" class="nbsb-seg nb"></div>
+              <div id="nydc-bar-SB" class="nbsb-seg sb"></div>
+              <div id="nydc-total-line" class="nbsb-total-line"></div>
+            </div>
+            <div class="nbsb-meta">
+              <span><strong id="nydc-cnt-TOTAL">0</strong> Total</span>
+              <span><strong id="nydc-cnt-NB">0</strong> NB</span>
+              <span><strong id="nydc-cnt-SB">0</strong> SB</span>
+            </div>
+          </div>
+        </section>
+
+        <section>
+          <div id="nydc-calendar" class="cal-grid"></div>
+        </section>
+
+        <section class="nydc-legend">
+          <span class="legend-item"><i class="swatch" style="background: #1b4b8a;"></i>Train</span>
+          <span class="legend-item"><i class="swatch" style="background: #c0392b;"></i>Car</span>
+          <span class="legend-item"><i class="swatch" style="background: #0f766e;"></i>Bus</span>
+          <span class="legend-item"><i class="swatch" style="background: #007a33;"></i>American</span>
+          <span class="legend-item"><i class="swatch" style="background: #0052cc;"></i>JetBlue</span>
+          <span class="legend-item"><i class="swatch" style="background: #00a3ff;"></i>United</span>
+          <span class="legend-item"><i class="swatch" style="background: #b0003a;"></i>Delta</span>
+        </section>
+      </aside>
+
+      <div id="nydc-map" class="nydc-map-canvas"></div>
     </div>
   </section>
 
