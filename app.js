@@ -1869,6 +1869,70 @@
     let lastTripIdx = -1, noteSeq = 1000;
     let pulses = [], notes = [];
 
+    const layoutNotes = () => {
+      const mapEl = $('nydc-map');
+      if (!mapEl || !nydcMap) return;
+      const rect = mapEl.getBoundingClientRect();
+      const pad = 10;
+      const placed = [];
+
+      // Order from oldest to newest so newer notes always win stacking & non-overlap placement
+      notes.forEach((n, idx) => {
+        const markerEl = n.marker.getElement();
+        if (!markerEl) return;
+        const card = markerEl.querySelector('.note-callout');
+        const z = 1000 + idx;
+        markerEl.style.zIndex = String(z);
+        n.marker.setZIndexOffset(z);
+        if (!card) return;
+
+        const basePt = nydcMap.latLngToContainerPoint(n.baseLatLng);
+        const sideRight = n.sideRight;
+        const gapX = sideRight ? 18 : -18;
+
+        // Measure card size (temporarily readable if needed)
+        const prevVis = card.style.visibility;
+        card.style.visibility = 'hidden';
+        const cw = card.offsetWidth || 180;
+        const ch = card.offsetHeight || 42;
+        card.style.visibility = prevVis;
+
+        let x = sideRight ? basePt.x + gapX : basePt.x + gapX - cw;
+        x = Math.max(pad, Math.min(rect.width - cw - pad, x));
+
+        let y = basePt.y - ch / 2;
+        y = Math.max(pad, Math.min(rect.height - ch - pad, y));
+
+        // Push newer card vertically away from older cards if bounding boxes overlap
+        for (let iter = 0; iter < 8; iter++) {
+          let moved = false;
+          for (const box of placed) {
+            const overlapsX = x < box.right + 6 && x + cw > box.left - 6;
+            const overlapsY = y < box.bottom + 6 && y + ch > box.top - 6;
+            if (overlapsX && overlapsY) {
+              const downY = box.bottom + 6;
+              const upY = box.top - ch - 6;
+              if (downY + ch <= rect.height - pad) {
+                y = downY;
+              } else if (upY >= pad) {
+                y = upY;
+              } else {
+                y = Math.max(pad, Math.min(rect.height - ch - pad, downY));
+              }
+              moved = true;
+            }
+          }
+          if (!moved) break;
+        }
+
+        const dx = x - basePt.x;
+        const dy = y - basePt.y;
+        card.style.setProperty('--tx', `${dx}px`);
+        card.style.setProperty('--ty', `${dy}px`);
+        placed.push({ left: x, top: y, right: x + cw, bottom: y + ch });
+      });
+    };
+
     const spawnNote = (trip, startWall) => {
       if (!trip.note) return;
       const fracs = [0.2, 0.38, 0.54, 0.7, 0.82, 0.28, 0.46, 0.62];
@@ -1876,17 +1940,18 @@
       const pt = trip.pts[Math.min(trip.pts.length - 1, Math.round(fracs[slot % fracs.length] * (trip.pts.length - 1)))];
       const sideRight = trip.m === 'Plane' ? (trip.c === 'American' || trip.c === 'JetBlue') : (slot % 2 === 0);
       const lonOff = trip.m === 'Plane' ? (sideRight ? 0.24 : -0.24) : (sideRight ? 0.45 : -0.45);
+      const baseLatLng = L.latLng(pt[0], pt[1] + lonOff);
       const html = `<div class="note-callout ${sideRight ? 'side-right' : 'side-left'}">` +
         `<div class="note-meta"><span class="note-dot" style="background:${trip.color}"></span><span>${fmtDate(trip.d)}</span></div>` +
         `<div class="note-text">${esc(trip.note)}</div></div>`;
-      const marker = L.marker([pt[0], pt[1] + lonOff], {
+      const marker = L.marker(baseLatLng, {
         pane: 'nydcNotePane',
         zIndexOffset: slot,
         icon: L.divIcon({ className: '', html, iconSize: [0, 0], iconAnchor: [0, 0] }),
         interactive: false,
       }).addTo(noteLayer);
-      marker.setZIndexOffset(slot);
-      notes.push({ marker, startWall, holdMs: NYDC_NOTE_HOLD_MS, fadeMs: NYDC_NOTE_FADE_MS, shown: false });
+      notes.push({ marker, baseLatLng, sideRight, startWall, holdMs: NYDC_NOTE_HOLD_MS, fadeMs: NYDC_NOTE_FADE_MS, shown: false });
+      requestAnimationFrame(layoutNotes);
     };
 
     const spawnPulse = (pts, color, startWall, travelMs, fadeMs, isConn, isPlane) => {
@@ -1993,15 +2058,17 @@
         }
         lineLayer.removeLayer(p.line); dotLayer.removeLayer(p.dot); return false;
       });
+      let notesChanged = false;
       notes = notes.filter((n) => {
         const e = wallNow - n.startWall;
         if (e < 0) return true;
         const card = n.marker.getElement()?.querySelector('.note-callout');
-        if (!n.shown && card) { card.classList.add('visible'); n.shown = true; }
+        if (!n.shown && card) { card.classList.add('visible'); n.shown = true; notesChanged = true; }
         if (e < n.holdMs) return true;
         if (e < n.holdMs + n.fadeMs) { if (card) card.classList.remove('visible'); return true; }
-        noteLayer.removeLayer(n.marker); return false;
+        noteLayer.removeLayer(n.marker); notesChanged = true; return false;
       });
+      if (notesChanged) layoutNotes();
       requestAnimationFrame(tick);
     };
 
