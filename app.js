@@ -1769,16 +1769,17 @@
       zoomControl: false, dragging: false, scrollWheelZoom: false,
       doubleClickZoom: false, boxZoom: false, keyboard: false, touchZoom: false,
       zoomSnap: 0.25,
-    });
-    L.tileLayer(TILES, { attribution: ATTR, maxZoom: 20, minZoom: 2 }).addTo(nydcMap);
+    }).setView([39.95, -75.5], 7);
+    L.tileLayer(TILES, { attribution: ATTR, maxZoom: 12, minZoom: 5 }).addTo(nydcMap);
     const lockView = () => {
       const el = $('nydc-map');
       if (!el || el.clientWidth === 0 || el.clientHeight === 0) return;
       nydcMap.invalidateSize({ pan: false });
-      nydcMap.setMinZoom(2);
-      nydcMap.setMaxZoom(18);
-      nydcMap.fitBounds(NYDC_BOUNDS, { padding: [20, 20], animate: false });
-      const z = nydcMap.getZoom();
+      nydcMap.setMinZoom(5);
+      nydcMap.setMaxZoom(9);
+      nydcMap.fitBounds(NYDC_BOUNDS, { padding: [24, 24], maxZoom: 8, animate: false });
+      const z = Math.min(8, Math.max(6, nydcMap.getZoom()));
+      nydcMap.setZoom(z, { animate: false });
       nydcMap.setMinZoom(z);
       nydcMap.setMaxZoom(z);
       nydcMap.setMaxBounds(NYDC_BOUNDS.pad(0.35));

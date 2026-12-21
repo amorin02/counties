@@ -333,7 +333,8 @@ body {
   overflow: hidden;
 }
 .nydc-topbar {
-  position: sticky; top: 54px; z-index: 2000;
+  flex: 0 0 auto;
+  position: relative; z-index: 2000;
   display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
   padding: 9px 24px;
   background: var(--surface);
@@ -360,7 +361,7 @@ body {
 #nydc-scrubber { width: 100%; accent-color: var(--ink); cursor: pointer; }
 .year-label { font-size: 11px; font-weight: 600; color: var(--mut); font-variant-numeric: tabular-nums; }
 
-.nydc-main { flex: 1; display: grid; grid-template-columns: 330px 1fr; min-height: 0; }
+.nydc-main { flex: 1 1 auto; display: grid; grid-template-columns: 330px 1fr; min-height: 0; overflow: hidden; }
 .nydc-sidebar {
   background: var(--surface); border-right: 1px solid var(--rule);
   overflow-y: auto; padding: 14px 16px 18px; display: flex; flex-direction: column; gap: 16px;
