@@ -142,7 +142,7 @@
       setTimeout(() => { railMap.invalidateSize(); renderRail(); }, 50);
     }
     if (name === 'nydc' && nydcMap) {
-      setTimeout(() => { nydcMap.invalidateSize(); if (renderNydc) renderNydc(); }, 50);
+      setTimeout(() => { if (renderNydc) renderNydc(); }, 80);
     }
   }
   document.querySelectorAll('#tabs button').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
@@ -1736,7 +1736,7 @@
       { d: '2025-04-25', m: 'Train', dir: 'S' }, { d: '2025-04-27', m: 'Train', dir: 'N' },
       { d: '2025-08-25', m: 'Train', dir: 'S' }, { d: '2025-08-26', m: 'Plane', c: 'JetBlue', dir: 'N', note: 'JetBlue 25 for 25' },
       { d: '2025-08-31', m: 'Plane', c: 'JetBlue', dir: 'S' }, { d: '2025-09-01', m: 'Bus', dir: 'N' },
-      { d: '2025-10-20', m: 'Plane', c: 'JetBlue', dir: 'S', note: 'Into the Widerness', connBefore: ['DUB', 'NYC', '#0052cc'] },
+      { d: '2025-10-20', m: 'Plane', c: 'JetBlue', dir: 'S', note: 'Into the Wilderness', connBefore: ['DUB', 'NYC', '#0052cc'] },
       { d: '2025-12-12', m: 'Train', dir: 'S', note: "Elf Night '26" }, { d: '2025-12-13', m: 'Train', dir: 'N' },
       { d: '2026-02-07', m: 'Plane', c: 'American', dir: 'S' }, { d: '2026-02-08', m: 'Plane', c: 'American', dir: 'N' },
       { d: '2026-05-15', m: 'Train', dir: 'S', note: "Ava's Graduation" }, { d: '2026-05-16', m: 'Bus', dir: 'N' },
@@ -1768,15 +1768,21 @@
     nydcMap = L.map('nydc-map', {
       zoomControl: false, dragging: false, scrollWheelZoom: false,
       doubleClickZoom: false, boxZoom: false, keyboard: false, touchZoom: false,
-      maxBounds: NYDC_BOUNDS, maxBoundsViscosity: 1.0,
+      zoomSnap: 0.25,
     });
     L.tileLayer(TILES, { attribution: ATTR, maxZoom: 20, minZoom: 2 }).addTo(nydcMap);
     const lockView = () => {
-      nydcMap.fitBounds(NYDC_BOUNDS, { padding: [24, 24], animate: false });
+      const el = $('nydc-map');
+      if (!el || el.clientWidth === 0 || el.clientHeight === 0) return;
+      nydcMap.invalidateSize({ pan: false });
+      nydcMap.setMinZoom(2);
+      nydcMap.setMaxZoom(18);
+      nydcMap.fitBounds(NYDC_BOUNDS, { padding: [20, 20], animate: false });
       const z = nydcMap.getZoom();
-      nydcMap.setMinZoom(z); nydcMap.setMaxZoom(z);
+      nydcMap.setMinZoom(z);
+      nydcMap.setMaxZoom(z);
+      nydcMap.setMaxBounds(NYDC_BOUNDS.pad(0.35));
     };
-    lockView();
 
     // Dedicated panes so newer notes & tooltips never sit underneath older events
     const dotsPane = nydcMap.createPane('nydcDotsPane');
