@@ -2008,7 +2008,63 @@
       $('nydc-total-line').style.left = `${Math.min(99.5, ((nb + sb) / TRIPS.length) * 100)}%`;
       $('nydc-cnt-NB').textContent = nb; $('nydc-cnt-SB').textContent = sb; $('nydc-cnt-TOTAL').textContent = nb + sb;
       $('nydc-total-legs-title').textContent = `${nb + sb} Total Legs`;
+      renderNydcHover(null, null);
     };
+
+    const renderNydcHover = (modeFilter, carrierFilter) => {
+      const modeEl = $('nydc-hover-mode');
+      const subEl = $('nydc-hover-sub');
+      const listEl = $('nydc-hover-list');
+      if (!modeEl || !subEl || !listEl) return;
+
+      const activeTrips = TRIPS.filter((t) => {
+        if (t.ms > simMs) return false;
+        if (modeFilter && t.m !== modeFilter) return false;
+        if (carrierFilter && t.c !== carrierFilter) return false;
+        return true;
+      });
+
+      const label = carrierFilter
+        ? `${modeFilter || 'Plane'} · ${carrierFilter}`
+        : (modeFilter || 'All Modes');
+      modeEl.textContent = label;
+      subEl.textContent = `${activeTrips.length} leg${activeTrips.length === 1 ? '' : 's'} to date`;
+
+      const recent = activeTrips.slice(-10).reverse();
+      if (!recent.length) {
+        listEl.innerHTML = '<div class="nydc-hover-sub">No trips in this range yet.</div>';
+        return;
+      }
+      listEl.innerHTML = recent.map((t) => {
+        const dirTag = t.dir === 'N' ? 'NB' : 'SB';
+        const modeTag = t.m === 'Plane' && t.c ? `${t.m} (${t.c})` : t.m;
+        const detail = t.note ? esc(t.note) : `<span class="mut">${esc(modeTag)} · ${dirTag}</span>`;
+        return `<div class="nydc-hover-item">` +
+          `<span class="nydc-hover-date">${fmtDate(t.d)} ${dirTag}</span>` +
+          `<span class="nydc-hover-note">${detail}</span>` +
+          `</div>`;
+      }).join('');
+    };
+
+    ['Train', 'Car', 'Plane', 'Bus'].forEach((m) => {
+      const row = $('nydc-bar-' + m)?.closest('.bar-row');
+      if (!row) return;
+      row.addEventListener('mouseenter', () => renderNydcHover(m, null));
+      row.addEventListener('mouseleave', () => renderNydcHover(null, null));
+    });
+
+    document.querySelectorAll('.nydc-legend .legend-item').forEach((item) => {
+      const label = item.textContent.trim();
+      if (NYDC_MODE_COLORS[label]) {
+        item.style.cursor = 'pointer';
+        item.addEventListener('mouseenter', () => renderNydcHover(label, null));
+        item.addEventListener('mouseleave', () => renderNydcHover(null, null));
+      } else if (NYDC_CARRIER_COLORS[label]) {
+        item.style.cursor = 'pointer';
+        item.addEventListener('mouseenter', () => renderNydcHover('Plane', label));
+        item.addEventListener('mouseleave', () => renderNydcHover(null, null));
+      }
+    });
 
     const updateUI = () => {
       const d = new Date(simMs);

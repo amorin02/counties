@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Travel Map — Counties &amp; Flights</title>
+  <title>Travel Map — Counties & Flights</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -47,14 +47,14 @@
         <div class="card">
           <div class="card-head">
             <h3>Top states</h3>
-            <button class="link-btn" data-jump="counties">Counties &rarr;</button>
+            <button class="link-btn" data-jump="counties">Counties →</button>
           </div>
           <table class="rt-table" id="sum-states"></table>
         </div>
         <div class="card">
           <div class="card-head">
             <h3>Top routes</h3>
-            <button class="link-btn" data-jump="flights">Flights &rarr;</button>
+            <button class="link-btn" data-jump="flights">Flights →</button>
           </div>
           <table class="rt-table" id="sum-routes"></table>
         </div>
@@ -67,7 +67,7 @@
     <div class="map-shell">
       <div id="county-map" class="map-canvas"></div>
       <div id="timeline">
-        <div class="head"><div class="year" id="c-yr"></div><button id="c-play" title="Play">&#9654;</button></div>
+        <div class="head"><div class="year" id="c-yr"></div><button id="c-play" title="Play">▶</button></div>
         <input id="c-slider" type="range" min="0" max="0" step="1" value="0" />
         <div class="stats"><b id="c-count"></b><br><span id="c-pop"></span></div>
         <div id="c-legend"></div>
@@ -97,7 +97,7 @@
   <!-- ==================== FLIGHTS TAB ==================== -->
   <section id="tab-flights" class="tab-panel">
     <div id="filter-bar">
-      <label>Years <select id="flt-y1"></select> &ndash; <select id="flt-y2"></select></label>
+      <label>Years <select id="flt-y1"></select> – <select id="flt-y2"></select></label>
       <label>Airline <select id="flt-air"></select></label>
       <label>Airport <select id="flt-apt"></select></label>
       <label>Aircraft <select id="flt-eq"></select></label>
@@ -218,7 +218,6 @@
     </div>
   </section>
 
-
   <!-- ==================== NY–DC CORRIDOR TAB ==================== -->
   <section id="tab-nydc" class="tab-panel">
     <div class="nydc-topbar">
@@ -278,6 +277,14 @@
 
         <section>
           <div id="nydc-calendar" class="cal-grid"></div>
+        </section>
+
+        <section class="nydc-hover-panel" id="nydc-hover-panel">
+          <div class="nydc-hover-head">
+            <span class="nydc-hover-mode" id="nydc-hover-mode">Recent Corridor Activity</span>
+            <span class="nydc-hover-sub" id="nydc-hover-sub">Hover a bar or route</span>
+          </div>
+          <div class="nydc-hover-list" id="nydc-hover-list"></div>
         </section>
 
         <section class="nydc-legend">
