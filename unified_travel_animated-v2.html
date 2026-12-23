@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Unified Travel Log — Flights &amp; Rail Animated</title>
+  <title>Unified Travel Log — Flights & Rail Animated</title>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" crossorigin="" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js" crossorigin=""></script>
   <style>
@@ -365,6 +365,7 @@
         <input id="scrubber" type="range" min="0" max="1" step="0.0005" value="0" />
         <span id="end-yr" class="year-label">—</span>
       </div>
+      <button id="follow-btn" class="btn on" type="button" title="Follow active trips smoothly">Auto-Follow: On</button>
       <div class="seg" id="region-jump">
         <button data-view="world" class="on">World</button>
         <button data-view="na">North America</button>
@@ -405,7 +406,7 @@
             <button type="button" class="chip" id="tog-regional"><i class="swatch" style="background:#cc2929"></i>Regional Rail</button>
           </div>
           <div class="filter-row" style="margin-top:4px;">
-            <span style="color:var(--mut)">Carriers &amp; operators</span>
+            <span style="color:var(--mut)">Carriers & operators</span>
             <button type="button" id="btn-fit" class="btn" style="padding:2px 8px;font-size:11px;">Fit visible</button>
           </div>
         </div>
@@ -427,7 +428,7 @@
       'use strict';
 
       const TILES = 'https://a.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png?key=cb1_29jn_1_8d2900ea2e749aa56f2aff9c';
-      const ATTR = 'Maps &copy; Carto, Data &copy; OpenStreetMap contributors';
+      const ATTR = 'Maps © Carto, Data © OpenStreetMap contributors';
       const RAIL_COLORS = { Intercity: '#000080', Regional: '#cc2929' };
       const RAIL_WEIGHTS = { Intercity: 3.5, Regional: 2.2 };
       const MS_PER_DAY = 86400000;
@@ -438,7 +439,7 @@
 
       const $ = (id) => document.getElementById(id);
       const nf = (n) => Math.round(n).toLocaleString();
-      const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+      const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&', '<': '<', '>': '>', '"': '"' }[c]));
       const fmtDate = (ms) => {
         const d = new Date(ms);
         const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -516,7 +517,19 @@
           const ms = Date.UTC(y, mo - 1, da);
           const arc = ARCS[`${f[6]}|${f[7]}`];
           if (!arc || !arc.s) return;
-          const latlngs = arc.s.map((seg) => seg.map(([lon, lat]) => [lat, lon]));
+          let latlngs = arc.s.map((seg) => seg.map(([lon, lat]) => [lat, lon]));
+          const origAp = AP[f[2]], destAp = AP[f[3]];
+          const startPt = latlngs[0]?.[0];
+          const lastSeg = latlngs[latlngs.length - 1] || [];
+          const endPt = lastSeg[lastSeg.length - 1];
+          const needsFlip = (f[6] && f[6] !== f[2]) || (
+            origAp && destAp && startPt && endPt &&
+            (Math.hypot(startPt[0] - origAp.lat, startPt[1] - origAp.lon) + Math.hypot(endPt[0] - destAp.lat, endPt[1] - destAp.lon)) >
+            (Math.hypot(startPt[0] - destAp.lat, startPt[1] - destAp.lon) + Math.hypot(endPt[0] - origAp.lat, endPt[1] - origAp.lon))
+          );
+          if (needsFlip) {
+            latlngs = latlngs.slice().reverse().map((seg) => seg.slice().reverse());
+          }
           events.push({
             kind: 'flight',
             ms,
@@ -797,6 +810,26 @@
         });
       }
 
+      // Ensure Scarsdale regional rail is ordered after the return flight from HKG
+      let lastHkgReturnMs = 0;
+      events.forEach((ev) => {
+        if (ev.kind === 'flight' && ev.orig === 'HKG' && ev.ms > lastHkgReturnMs) {
+          lastHkgReturnMs = ev.ms;
+        }
+      });
+      if (lastHkgReturnMs > 0) {
+        let scarsdaleOffset = 1;
+        events.forEach((ev) => {
+          if (ev.kind === 'rail' && /scarsdale/i.test(`${ev.title} ${ev.subtitle}`)) {
+            if (ev.ms <= lastHkgReturnMs) {
+              ev.ms = lastHkgReturnMs + scarsdaleOffset * MS_PER_DAY;
+              ev.date = `~${fmtDate(ev.ms)} (after HKG)`;
+              scarsdaleOffset += 1;
+            }
+          }
+        });
+      }
+
       events.sort((a, b) => a.ms - b.ms || (a.kind < b.kind ? -1 : 1));
       if (!events.length) {
         setStatus('No flight or rail events found.');
@@ -843,6 +876,8 @@
       let lastPulseEndWall = 0;
       let lastPulseEndPt = null;
       let lastPulseMs = 0;
+      let autoFollow = true;
+      let lastFollowWall = 0;
 
       const spawnPulse = (ev, wallNow) => {
         if (!isVisible(ev)) return;
@@ -893,6 +928,17 @@
             interactive: false,
           }).addTo(noteLayer);
           notes.push({ marker, startWall, shown: false });
+        }
+
+        if (playing && autoFollow && (wallNow - lastFollowWall) > 1600) {
+          lastFollowWall = wallNow;
+          const targetLat = (first[0] + last[0]) / 2;
+          const targetLon = (first[1] + last[1]) / 2;
+          const spanLat = Math.abs(first[0] - last[0]);
+          const spanLon = Math.abs(first[1] - last[1]);
+          const span = Math.max(spanLat, spanLon);
+          const targetZoom = span > 60 ? 3 : (span > 22 ? 4 : (span > 8 ? 5 : 6));
+          map.flyTo([targetLat, targetLon], targetZoom, { duration: 0.85, easeLinearity: 0.35 });
         }
       };
 
@@ -1118,6 +1164,12 @@
           else if (b.dataset.view === 'na') map.flyTo([39.5, -96], 4);
           else if (b.dataset.view === 'eu') map.flyTo([48.8, 10], 5);
         });
+      });
+
+      $('follow-btn').addEventListener('click', () => {
+        autoFollow = !autoFollow;
+        $('follow-btn').textContent = `Auto-Follow: ${autoFollow ? 'On' : 'Off'}`;
+        $('follow-btn').classList.toggle('on', autoFollow);
       });
 
       $('btn-fit').addEventListener('click', () => {
