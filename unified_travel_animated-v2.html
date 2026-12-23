@@ -1,0 +1,1133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Unified Travel Log — Flights &amp; Rail Animated</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" crossorigin="" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js" crossorigin=""></script>
+  <style>
+    :root {
+      --bg: #fcfcfa;
+      --surface: #ffffff;
+      --ink: #161614;
+      --mut: #666560;
+      --rule: #e2e1dc;
+      --rule-strong: #c8c6be;
+      --accent: #1b4b8a;
+      --rail-inter: #000080;
+      --rail-reg: #cc2929;
+      --serif: Georgia, 'Iowan Old Style', 'Times New Roman', serif;
+      --sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      height: 100%;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: var(--sans);
+      -webkit-font-smoothing: antialiased;
+      overflow: hidden;
+    }
+
+    .app {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+    }
+
+    /* Top control bar */
+    .topbar {
+      flex: 0 0 auto;
+      z-index: 2000;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      padding: 10px 20px;
+      background: rgba(252, 252, 250, 0.96);
+      border-bottom: 1px solid var(--rule);
+    }
+    .brand {
+      font-family: var(--serif);
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: -0.2px;
+      white-space: nowrap;
+      margin-right: 4px;
+    }
+    .btn {
+      border: 1px solid var(--rule-strong);
+      background: var(--surface);
+      color: var(--ink);
+      font-family: var(--sans);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 5px 12px;
+      border-radius: 2px;
+      cursor: pointer;
+    }
+    .btn:hover { border-color: var(--ink); }
+    .btn-primary {
+      background: var(--ink);
+      border-color: var(--ink);
+      color: #fff;
+      min-width: 72px;
+    }
+    .btn-primary:hover { background: #333; }
+    .btn.on {
+      background: var(--ink);
+      border-color: var(--ink);
+      color: #fff;
+    }
+
+    #date-readout {
+      min-width: 118px;
+      text-align: center;
+      font-family: var(--serif);
+      font-size: 14.5px;
+      font-weight: 700;
+      background: var(--surface);
+      border: 1px solid var(--rule);
+      border-radius: 2px;
+      padding: 4px 10px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .scrubber-wrap {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 180px;
+    }
+    #scrubber {
+      width: 100%;
+      accent-color: var(--ink);
+      cursor: pointer;
+    }
+    .year-label {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--mut);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .seg {
+      display: inline-flex;
+      gap: 2px;
+      border: 1px solid var(--rule-strong);
+      border-radius: 2px;
+      background: var(--surface);
+      overflow: hidden;
+    }
+    .seg button {
+      border: none;
+      background: none;
+      padding: 4px 9px;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--mut);
+      cursor: pointer;
+    }
+    .seg button:hover { color: var(--ink); }
+    .seg button.on {
+      background: var(--ink);
+      color: #fff;
+    }
+
+    /* Main split */
+    .main {
+      flex: 1 1 auto;
+      display: grid;
+      grid-template-columns: 360px 1fr;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    .sidebar {
+      background: var(--surface);
+      border-right: 1px solid var(--rule);
+      overflow-y: auto;
+      padding: 14px 16px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .kpis {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px 12px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--rule);
+    }
+    .kpi-l {
+      font-size: 10.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--mut);
+    }
+    .kpi-v {
+      font-family: var(--serif);
+      font-size: 22px;
+      font-weight: 700;
+      line-height: 1.15;
+      font-variant-numeric: tabular-nums;
+    }
+    .kpi-s {
+      font-size: 11px;
+      color: var(--mut);
+    }
+
+    .sec-title {
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--mut);
+      margin-bottom: 6px;
+    }
+
+    .filters {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--rule);
+    }
+    .filter-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12px;
+    }
+    .toggle-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      border: 1px solid var(--rule-strong);
+      border-radius: 2px;
+      padding: 3px 8px;
+      font-size: 11px;
+      font-weight: 600;
+      background: var(--bg);
+      color: var(--ink);
+      cursor: pointer;
+    }
+    .chip.off {
+      opacity: 0.4;
+      background: transparent;
+    }
+    .swatch {
+      width: 9px;
+      height: 9px;
+      border-radius: 2px;
+      display: inline-block;
+    }
+
+    /* Recent activity feed */
+    .feed {
+      display: flex;
+      flex-direction: column;
+      gap: 0;
+    }
+    .feed-item {
+      display: grid;
+      grid-template-columns: 70px 1fr;
+      gap: 8px;
+      padding: 6px 0;
+      border-bottom: 1px solid #f0efe9;
+      font-size: 11.5px;
+      line-height: 1.35;
+    }
+    .feed-item:last-child { border-bottom: none; }
+    .feed-date {
+      color: var(--mut);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .feed-title {
+      font-weight: 600;
+      color: var(--ink);
+    }
+    .feed-sub {
+      color: var(--mut);
+      font-size: 10.5px;
+    }
+    .badge {
+      display: inline-block;
+      font-size: 9.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      padding: 1px 4px;
+      border-radius: 2px;
+      margin-right: 4px;
+      color: #fff;
+      vertical-align: 1px;
+    }
+
+    /* Map */
+    #map {
+      width: 100%;
+      height: 100%;
+      background: #f2f2ef;
+    }
+    .status-banner {
+      position: fixed;
+      right: 16px;
+      bottom: 16px;
+      z-index: 2500;
+      background: rgba(22, 22, 20, 0.92);
+      color: #fff;
+      font-size: 11.5px;
+      padding: 7px 12px;
+      border-radius: 3px;
+      max-width: 360px;
+      display: none;
+    }
+
+    /* Floating event callout */
+    .note-callout {
+      display: inline-flex;
+      flex-direction: column;
+      gap: 2px;
+      background: rgba(22, 22, 20, 0.94);
+      color: #fff;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 3px;
+      padding: 5px 9px;
+      font-family: var(--sans);
+      font-size: 11px;
+      line-height: 1.25;
+      white-space: nowrap;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
+      transform: translate(-50%, -120%);
+      opacity: 0;
+      transition: opacity 220ms ease;
+      pointer-events: none;
+    }
+    .note-callout.visible { opacity: 1; }
+    .note-meta {
+      font-size: 9px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: #cbd5e1;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .note-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      display: inline-block;
+    }
+
+    @media (max-width: 860px) {
+      .main {
+        grid-template-columns: 1fr;
+        grid-template-rows: 54vh auto;
+      }
+      .sidebar {
+        order: 2;
+        border-right: none;
+        border-top: 1px solid var(--rule);
+      }
+      #map { order: 1; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">Unified Travel Log</div>
+      <button id="play-btn" class="btn btn-primary" type="button">Play</button>
+      <select id="speed-select" class="btn" title="Playback speed" style="padding:4px 8px;">
+        <option value="auto" selected>Auto (Variable)</option>
+        <option value="0.5">0.5x</option>
+        <option value="1">1x</option>
+        <option value="2">2x</option>
+        <option value="4">4x</option>
+        <option value="8">8x</option>
+      </select>
+      <div id="date-readout">—</div>
+      <div class="scrubber-wrap">
+        <span id="start-yr" class="year-label">—</span>
+        <input id="scrubber" type="range" min="0" max="1" step="0.0005" value="0" />
+        <span id="end-yr" class="year-label">—</span>
+      </div>
+      <div class="seg" id="region-jump">
+        <button data-view="world" class="on">World</button>
+        <button data-view="na">North America</button>
+        <button data-view="eu">Europe</button>
+      </div>
+    </header>
+
+    <div class="main">
+      <aside class="sidebar">
+        <div class="kpis">
+          <div>
+            <div class="kpi-l">Flights</div>
+            <div id="kpi-fl" class="kpi-v">0</div>
+            <div id="kpi-fl-mi" class="kpi-s">0 mi</div>
+          </div>
+          <div>
+            <div class="kpi-l">Rail Routes</div>
+            <div id="kpi-rl" class="kpi-v">0</div>
+            <div id="kpi-rl-mi" class="kpi-s">0 mi</div>
+          </div>
+          <div>
+            <div class="kpi-l">Airports</div>
+            <div id="kpi-ap" class="kpi-v">0</div>
+            <div class="kpi-s">reached to date</div>
+          </div>
+          <div>
+            <div class="kpi-l">Rail Cities</div>
+            <div id="kpi-rc" class="kpi-v">0</div>
+            <div class="kpi-s">first-year logged</div>
+          </div>
+        </div>
+
+        <div class="filters">
+          <div class="sec-title">Layers</div>
+          <div class="toggle-chips">
+            <button type="button" class="chip" id="tog-flights"><i class="swatch" style="background:#1b4b8a"></i>Flights</button>
+            <button type="button" class="chip" id="tog-intercity"><i class="swatch" style="background:#000080"></i>Intercity Rail</button>
+            <button type="button" class="chip" id="tog-regional"><i class="swatch" style="background:#cc2929"></i>Regional Rail</button>
+          </div>
+          <div class="filter-row" style="margin-top:4px;">
+            <span style="color:var(--mut)">Carriers &amp; operators</span>
+            <button type="button" id="btn-fit" class="btn" style="padding:2px 8px;font-size:11px;">Fit visible</button>
+          </div>
+        </div>
+
+        <div>
+          <div class="sec-title">Most Recent Events</div>
+          <div id="feed" class="feed"></div>
+        </div>
+      </aside>
+
+      <div id="map"></div>
+    </div>
+  </div>
+
+  <div id="status" class="status-banner"></div>
+
+  <script>
+    (async function () {
+      'use strict';
+
+      const TILES = 'https://a.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png?key=cb1_29jn_1_8d2900ea2e749aa56f2aff9c';
+      const ATTR = 'Maps &copy; Carto, Data &copy; OpenStreetMap contributors';
+      const RAIL_COLORS = { Intercity: '#000080', Regional: '#cc2929' };
+      const RAIL_WEIGHTS = { Intercity: 3.5, Regional: 2.2 };
+      const MS_PER_DAY = 86400000;
+      const TRAVEL_MS = 1200;
+      const FADE_MS = 900;
+      const NOTE_HOLD_MS = 2200;
+      const NOTE_FADE_MS = 450;
+
+      const $ = (id) => document.getElementById(id);
+      const nf = (n) => Math.round(n).toLocaleString();
+      const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+      const fmtDate = (ms) => {
+        const d = new Date(ms);
+        const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+        return `${months[d.getUTCMonth()]} ${d.getUTCDate()}, ${d.getUTCFullYear()}`;
+      };
+      const setStatus = (msg) => {
+        const el = $('status');
+        el.textContent = msg;
+        el.style.display = msg ? 'block' : 'none';
+      };
+
+      const segDistMi = (coordsList) => {
+        let tot = 0;
+        const toR = (x) => (x * Math.PI) / 180;
+        (coordsList || []).forEach((seg) => {
+          for (let i = 1; i < seg.length; i++) {
+            const [lo1, la1] = seg[i - 1], [lo2, la2] = seg[i];
+            const dLat = toR(la2 - la1), dLon = toR(lo2 - lo1);
+            const a = Math.sin(dLat / 2) ** 2 + Math.cos(toR(la1)) * Math.cos(toR(la2)) * Math.sin(dLon / 2) ** 2;
+            tot += 2 * 3958.756 * Math.asin(Math.min(1, Math.sqrt(a)));
+          }
+        });
+        return Math.round(tot * 10) / 10;
+      };
+
+      const sliceMulti = (segs, frac) => {
+        if (!segs || !segs.length) return [];
+        const flat = [];
+        segs.forEach((s) => s.forEach((p) => flat.push(p)));
+        if (flat.length < 2) return [flat];
+        if (frac >= 1) return segs;
+        if (frac <= 0) return [[flat[0]]];
+        const pos = frac * (flat.length - 1);
+        const idx = Math.floor(pos);
+        const rem = pos - idx;
+        const out = flat.slice(0, idx + 1);
+        if (idx < flat.length - 1 && rem > 0) {
+          const a = flat[idx], b = flat[idx + 1];
+          out.push([a[0] + (b[0] - a[0]) * rem, a[1] + (b[1] - a[1]) * rem]);
+        }
+        return [out];
+      };
+
+      // Load repo JSON files directly
+      let flightData = null, railData = null;
+      try {
+        const [fRes, rRes] = await Promise.all([
+          fetch('flights.json').then((r) => (r.ok ? r.json() : null)),
+          fetch('rail.json').then((r) => (r.ok ? r.json() : null)),
+        ]);
+        flightData = fRes;
+        railData = rRes;
+      } catch (err) {
+        setStatus('Serve this file from your repo root alongside flights.json and rail.json (e.g. via Live Server or GitHub Pages).');
+        return;
+      }
+
+      if (!flightData && !railData) {
+        setStatus('Could not load flights.json or rail.json from the current directory.');
+        return;
+      }
+
+      const AP = flightData?.airports || {};
+      const ARCS = flightData?.arcs || {};
+      const CODE_COLORS = flightData?.codeColors || {};
+      const DEFAULT_FL_COLOR = flightData?.defaultColor || '#1b4b8a';
+
+      const events = [];
+
+      // Normalize flight events
+      if (flightData && Array.isArray(flightData.flights)) {
+        flightData.flights.forEach((f) => {
+          const iso = f[4];
+          const [y, mo, da] = iso.split('-').map(Number);
+          const ms = Date.UTC(y, mo - 1, da);
+          const arc = ARCS[`${f[6]}|${f[7]}`];
+          if (!arc || !arc.s) return;
+          const latlngs = arc.s.map((seg) => seg.map(([lon, lat]) => [lat, lon]));
+          events.push({
+            kind: 'flight',
+            ms,
+            date: iso,
+            year: y,
+            title: `${f[2]} → ${f[3]}`,
+            subtitle: `${f[1]}${f[5] && f[5] !== '—' ? ' · ' + f[5] : ''}`,
+            orig: f[2],
+            dest: f[3],
+            miles: arc.m || 0,
+            color: CODE_COLORS[f[8]] || DEFAULT_FL_COLOR,
+            latlngs,
+          });
+        });
+      }
+
+      // Normalize rail events (first year taken mapped to Jan 1 of that year so they animate cleanly)
+      const railCities = (railData?.cities || []).map((c) => ({
+        ...c,
+        ms: c.year ? Date.UTC(c.year, 0, 1) : Date.UTC(2018, 0, 1),
+      }));
+
+      // Exact rail dates embedded from Rail Records.xlsx (Consolidated sheet, 60 dated routes)
+      const RAIL_DATES = {
+  "New Rochelle, NY|Stamford, CT": "2020-02-01",
+  "Stamford, CT|New Rochelle, NY": "2020-02-01",
+  "NRO|STM": "2020-02-01",
+  "STM|NRO": "2020-02-01",
+  "Washington, DC|Richmond, VA": "2024-01-30",
+  "Richmond, VA|Washington, DC": "2024-01-30",
+  "WAS|RVM": "2024-01-30",
+  "RVM|WAS": "2024-01-30",
+  "New York State Fair, NY|Rochester, NY": "2025-08-30",
+  "Rochester, NY|New York State Fair, NY": "2025-08-30",
+  "NYF|ROC": "2025-08-30",
+  "ROC|NYF": "2025-08-30",
+  "Detroit, MI|Chicago, IL": "2024-02-09",
+  "Chicago, IL|Detroit, MI": "2024-02-09",
+  "DET|CHI": "2024-02-09",
+  "CHI|DET": "2024-02-09",
+  "Chicago, IL|Milwaukee-Downtown, WI": "2024-02-11",
+  "Milwaukee-Downtown, WI|Chicago, IL": "2024-02-11",
+  "CHI|MKE": "2024-02-11",
+  "MKE|CHI": "2024-02-11",
+  "Portland, OR|Emeryville, CA": "2024-03-06",
+  "Emeryville, CA|Portland, OR": "2024-03-06",
+  "PDX|EMY": "2024-03-06",
+  "EMY|PDX": "2024-03-06",
+  "Portland, ME|Boston, MA": "2025-08-31",
+  "Boston, MA|Portland, ME": "2025-08-31",
+  "POR|BON": "2025-08-31",
+  "BON|POR": "2025-08-31",
+  "Boston, MA|New Haven, CT": "2025-09-07",
+  "New Haven, CT|Boston, MA": "2025-09-07",
+  "BOS|NHV": "2025-09-07",
+  "NHV|BOS": "2025-09-07",
+  "New Orleans, LA|Chicago, IL": "2024-05-09",
+  "Chicago, IL|New Orleans, LA": "2024-05-09",
+  "NOL|CHI": "2024-05-09",
+  "CHI|NOL": "2024-05-09",
+  "Chicago, IL|White Sulphur Springs, WV": "2024-05-10",
+  "White Sulphur Springs, WV|Chicago, IL": "2024-05-10",
+  "CHI|WSS": "2024-05-10",
+  "WSS|CHI": "2024-05-10",
+  "White Sulphur Springs, WV|Alexandria, VA": "2024-05-11",
+  "Alexandria, VA|White Sulphur Springs, WV": "2024-05-11",
+  "WSS|ALX": "2024-05-11",
+  "ALX|WSS": "2024-05-11",
+  "New York, NY|Albany-Rensselaer, NY": "2019-04-01",
+  "Albany-Rensselaer, NY|New York, NY": "2019-04-01",
+  "NYP|ALB": "2019-04-01",
+  "ALB|NYP": "2019-04-01",
+  "Montreal, QC|New York, NY": "2025-01-07",
+  "New York, NY|Montreal, QC": "2025-01-07",
+  "MTR|NYP": "2025-01-07",
+  "NYP|MTR": "2025-01-07",
+  "New Haven, CT|New York, NY": "2026-04-25",
+  "New York, NY|New Haven, CT": "2026-04-25",
+  "NHV|NYP": "2026-04-25",
+  "NYP|NHV": "2026-04-25",
+  "Hartford, CT|New Haven, CT": "2025-07-23",
+  "New Haven, CT|Hartford, CT": "2025-07-23",
+  "HFD|NHV": "2025-07-23",
+  "NHV|HFD": "2025-07-23",
+  "Fort Lauderdale Airport|Miami": "2025-07-20",
+  "Miami|Fort Lauderdale Airport": "2025-07-20",
+  "MiamiCentral|Fort Lauderdale": "2025-07-20",
+  "Fort Lauderdale|MiamiCentral": "2025-07-20",
+  "Kansas City, MO|St. Louis, MO": "2026-01-02",
+  "St. Louis, MO|Kansas City, MO": "2026-01-02",
+  "KCY|STL": "2026-01-02",
+  "STL|KCY": "2026-01-02",
+  "Buffalo, NY|Chicago, IL": "2026-05-30",
+  "Chicago, IL|Buffalo, NY": "2026-05-30",
+  "BUF|CHI": "2026-05-30",
+  "CHI|BUF": "2026-05-30",
+  "London St Pancras, UK|Brussels-Midi, BE": "2016-04-26",
+  "Brussels-Midi, BE|London St Pancras, UK": "2016-04-26",
+  "Brussels-Midi, BE|Brugge, BE": "2016-04-29",
+  "Brugge, BE|Brussels-Midi, BE": "2016-04-29",
+  "London St Pancras, UK|Dover Priory, UK": "2018-12-23",
+  "Dover Priory, UK|London St Pancras, UK": "2018-12-23",
+  "STP|DVP": "2018-12-23",
+  "DVP|STP": "2018-12-23",
+  "Roma Termini, IT|Napoli Centrale, IT": "2019-12-20",
+  "Napoli Centrale, IT|Roma Termini, IT": "2019-12-20",
+  "Napoli Centrale, IT|Firenze S.M.N., IT": "2019-12-23",
+  "Firenze S.M.N., IT|Napoli Centrale, IT": "2019-12-23",
+  "Firenze S.M.N., IT|Bologna Centrale, IT": "2019-12-25",
+  "Bologna Centrale, IT|Firenze S.M.N., IT": "2019-12-25",
+  "Bologna Centrale, IT|Venezia Santa Lucia, IT": "2019-12-30",
+  "Venezia Santa Lucia, IT|Bologna Centrale, IT": "2019-12-30",
+  "Wien Hbf, AT|Bratislava hl. st., SK": "2022-03-16",
+  "Bratislava hl. st., SK|Wien Hbf, AT": "2022-03-16",
+  "Bordeaux-Saint-Jean, FR|Arcachon, FR": "2024-06-01",
+  "Arcachon, FR|Bordeaux-Saint-Jean, FR": "2024-06-01",
+  "Bordeaux-Saint-Jean, FR|N\u00eemes, FR": "2024-06-02",
+  "N\u00eemes, FR|Bordeaux-Saint-Jean, FR": "2024-06-02",
+  "N\u00eemes, FR|Al\u00e8s, FR": "2024-06-03",
+  "Al\u00e8s, FR|N\u00eemes, FR": "2024-06-03",
+  "N\u00eemes, FR|Arles, FR": "2024-06-04",
+  "Arles, FR|N\u00eemes, FR": "2024-06-04",
+  "Avignon-Centre, FR|N\u00eemes, FR": "2024-06-05",
+  "N\u00eemes, FR|Avignon-Centre, FR": "2024-06-05",
+  "N\u00eemes, FR|Toulon, FR": "2024-06-06",
+  "Toulon, FR|N\u00eemes, FR": "2024-06-06",
+  "Toulon, FR|Nice-Ville, FR": "2024-06-06",
+  "Nice-Ville, FR|Toulon, FR": "2024-06-06",
+  "Monaco-Monte-Carlo, MC|Nice-Ville, FR": "2024-06-07",
+  "Nice-Ville, FR|Monaco-Monte-Carlo, MC": "2024-06-07",
+  "Nice-Ville, FR|Ventimiglia, IT": "2024-06-08",
+  "Ventimiglia, IT|Nice-Ville, FR": "2024-06-08",
+  "Ventimiglia, IT|Milano Centrale, IT": "2024-06-08",
+  "Milano Centrale, IT|Ventimiglia, IT": "2024-06-08",
+  "Hoofddorp, NL|Den Haag Centraal, NL": "2024-06-19",
+  "Den Haag Centraal, NL|Hoofddorp, NL": "2024-06-19",
+  "Amsterdam Centraal, NL|Brussels-Midi, BE": "2024-06-20",
+  "Brussels-Midi, BE|Amsterdam Centraal, NL": "2024-06-20",
+  "London Euston, UK|Chester, UK": "2024-06-20",
+  "Chester, UK|London Euston, UK": "2024-06-20",
+  "EUS|CTR": "2024-06-20",
+  "CTR|EUS": "2024-06-20",
+  "Chester, UK|Holyhead, UK": "2024-06-22",
+  "Holyhead, UK|Chester, UK": "2024-06-22",
+  "CTR|HHD": "2024-06-22",
+  "HHD|CTR": "2024-06-22",
+  "Dublin Connolly, IE|Belfast Grand Central, UK": "2024-06-13",
+  "Belfast Grand Central, UK|Dublin Connolly, IE": "2024-06-13",
+  "Edinburgh Waverley, UK|York, UK": "2025-10-10",
+  "York, UK|Edinburgh Waverley, UK": "2025-10-10",
+  "EDB|YRK": "2025-10-10",
+  "YRK|EDB": "2025-10-10",
+  "York, UK|Scarborough, UK": "2025-10-11",
+  "Scarborough, UK|York, UK": "2025-10-11",
+  "YRK|SCA": "2025-10-11",
+  "SCA|YRK": "2025-10-11",
+  "York, UK|Huddersfield, UK": "2025-10-12",
+  "Huddersfield, UK|York, UK": "2025-10-12",
+  "YRK|HUD": "2025-10-12",
+  "HUD|YRK": "2025-10-12",
+  "Huddersfield, UK|Manchester Piccadilly, UK": "2025-10-12",
+  "Manchester Piccadilly, UK|Huddersfield, UK": "2025-10-12",
+  "HUD|MAN": "2025-10-12",
+  "MAN|HUD": "2025-10-12",
+  "Manchester Piccadilly, UK|Hope (Derbyshire), UK": "2025-10-13",
+  "Hope (Derbyshire), UK|Manchester Piccadilly, UK": "2025-10-13",
+  "MAN|HOP": "2025-10-13",
+  "HOP|MAN": "2025-10-13",
+  "Edale, UK|Manchester Piccadilly, UK": "2025-10-13",
+  "Manchester Piccadilly, UK|Edale, UK": "2025-10-13",
+  "EDL|MAN": "2025-10-13",
+  "MAN|EDL": "2025-10-13",
+  "Manchester Oxford Road, UK|Warrington Bank Quay, UK": "2025-10-14",
+  "Warrington Bank Quay, UK|Manchester Oxford Road, UK": "2025-10-14",
+  "MCO|WBQ": "2025-10-14",
+  "WBQ|MCO": "2025-10-14",
+  "Warrington Bank Quay, UK|Edinburgh Waverley, UK": "2025-10-14",
+  "Edinburgh Waverley, UK|Warrington Bank Quay, UK": "2025-10-14",
+  "WBQ|EDB": "2025-10-14",
+  "EDB|WBQ": "2025-10-14",
+  "Edinburgh Waverley, UK|Newcastle, UK": "2026-09-02",
+  "Newcastle, UK|Edinburgh Waverley, UK": "2026-09-02",
+  "EDB|NCL": "2026-09-02",
+  "NCL|EDB": "2026-09-02",
+  "Newcastle, UK|Newark North Gate, UK": "2026-09-03",
+  "Newark North Gate, UK|Newcastle, UK": "2026-09-03",
+  "NCL|NNG": "2026-09-03",
+  "NNG|NCL": "2026-09-03",
+  "Newark North Gate, UK|London King's Cross, UK": "2026-09-04",
+  "London King's Cross, UK|Newark North Gate, UK": "2026-09-04",
+  "NNG|KGX": "2026-09-04",
+  "KGX|NNG": "2026-09-04",
+  "London Bridge, UK|Gatwick Airport, UK": "2026-09-06",
+  "Gatwick Airport, UK|London Bridge, UK": "2026-09-06",
+  "LBG|GTW": "2026-09-06",
+  "GTW|LBG": "2026-09-06",
+  "Wien Hbf, AT|Brno hl.n., CZ": "2022-03-20",
+  "Brno hl.n., CZ|Wien Hbf, AT": "2022-03-20",
+  "Mus\u00e9e d'Orsay, FR|Versailles Ch\u00e2teau Rive Gauche, FR": "2018-04-02",
+  "Versailles Ch\u00e2teau Rive Gauche, FR|Mus\u00e9e d'Orsay, FR": "2018-04-02",
+  "A\u00e9roport CDG 2 TGV, FR|Luxembourg, FR": "2026-10-28",
+  "Luxembourg, FR|A\u00e9roport CDG 2 TGV, FR": "2026-10-28",
+  "Frankfurt Flughafen Regionalbf, DE|Frankfurt Ostendstra\u00dfe, DE": "2026-12-11",
+  "Frankfurt Ostendstra\u00dfe, DE|Frankfurt Flughafen Regionalbf, DE": "2026-12-11"
+};
+
+
+      const distMi = (lat1, lon1, lat2, lon2) => {
+        const toR = (x) => (x * Math.PI) / 180;
+        const dLat = toR(lat2 - lat1), dLon = toR(lon2 - lon1);
+        const a = Math.sin(dLat / 2) ** 2 + Math.cos(toR(lat1)) * Math.cos(toR(lat2)) * Math.sin(dLon / 2) ** 2;
+        return 2 * 3958.756 * Math.asin(Math.min(1, Math.sqrt(a)));
+      };
+
+      const flightList = Array.isArray(flightData?.flights) ? flightData.flights : [];
+      const nearestFlightMs = (latlngs, fallbackYear) => {
+        const flat = [];
+        latlngs.forEach((seg) => seg.forEach((p) => flat.push(p)));
+        if (!flat.length || !flightList.length) return Date.UTC(fallbackYear, 5, 15);
+        const start = flat[0], end = flat[flat.length - 1];
+        const yearPool = flightList.filter((f) => f[0] === fallbackYear);
+        const pool = yearPool.length ? yearPool : flightList;
+        let best = null, bestDist = Infinity;
+        for (const f of pool) {
+          for (const code of [f[2], f[3]]) {
+            const a = AP[code];
+            if (!a) continue;
+            const d = Math.min(distMi(start[0], start[1], a.lat, a.lon), distMi(end[0], end[1], a.lat, a.lon));
+            if (d < bestDist) { bestDist = d; best = f; }
+          }
+        }
+        const chosen = (best && bestDist <= 60) ? best : pool[Math.floor(pool.length / 2)];
+        const [fy, fm, fd] = chosen[4].split('-').map(Number);
+        return Date.UTC(fy, fm - 1, fd);
+      };
+
+      if (railData && Array.isArray(railData.routes)) {
+        railData.routes.forEach((r) => {
+          if (!r.coords || !r.coords.length) return;
+          const y = r.year || 2018;
+          const latlngs = r.coords.map((seg) => seg.map(([lon, lat]) => [lat, lon]));
+          const miles = typeof r.miles === 'number' ? r.miles : segDistMi(r.coords);
+          const orig = String(r.orig || '').trim();
+          const dest = String(r.dest || '').trim();
+          const lookupDate = r.isoDate || r.date || RAIL_DATES[`${orig}|${dest}`] || RAIL_DATES[`${dest}|${orig}`];
+
+          let ms = Date.UTC(y, 0, 15);
+          let approx = false;
+          let dateLabel = `${y}`;
+
+          if (lookupDate) {
+            const raw = String(lookupDate).slice(0, 10);
+            const [ry, rm, rd] = raw.split('-').map(Number);
+            if (ry && rm && rd) {
+              ms = Date.UTC(ry, rm - 1, rd);
+              dateLabel = raw;
+            }
+          } else if ((r.type === 'Intercity') && miles >= 120) {
+            ms = nearestFlightMs(latlngs, y);
+            approx = true;
+            const dObj = new Date(ms);
+            dateLabel = `~${String(dObj.getUTCMonth() + 1).padStart(2, '0')}/${String(dObj.getUTCDate()).padStart(2, '0')}/${dObj.getUTCFullYear()}`;
+          }
+
+          events.push({
+            kind: 'rail',
+            railType: r.type || 'Intercity',
+            ms,
+            date: dateLabel,
+            approx,
+            year: y,
+            title: r.line || r.segment || `${orig} – ${dest}`,
+            subtitle: `${r.operator || 'Rail'} · ${r.type || 'Rail'}${approx ? ' (est. from flights)' : ''}`,
+            miles,
+            color: RAIL_COLORS[r.type] || '#000080',
+            latlngs,
+          });
+        });
+      }
+
+      events.sort((a, b) => a.ms - b.ms || (a.kind < b.kind ? -1 : 1));
+      if (!events.length) {
+        setStatus('No flight or rail events found.');
+        return;
+      }
+
+      const START_MS = events[0].ms;
+      const END_MS = events[events.length - 1].ms;
+      const TOTAL_MS = Math.max(MS_PER_DAY, END_MS - START_MS);
+      $('start-yr').textContent = new Date(START_MS).getUTCFullYear();
+      $('end-yr').textContent = new Date(END_MS).getUTCFullYear();
+
+      const map = L.map('map', { preferCanvas: true, minZoom: 2 }).setView([39.5, -40], 3);
+      L.tileLayer(TILES, { attribution: ATTR }).addTo(map);
+
+      const pulseDotPane = map.createPane('pulseDotPane');
+      pulseDotPane.style.zIndex = '750';
+      pulseDotPane.style.pointerEvents = 'none';
+      const notePane = map.createPane('notePane');
+      notePane.style.zIndex = '900';
+      notePane.style.pointerEvents = 'none';
+
+      const staticLayer = L.layerGroup().addTo(map);
+      const nodeLayer = L.layerGroup().addTo(map);
+      const pulseLineLayer = L.layerGroup().addTo(map);
+      const pulseDotLayer = L.layerGroup(null, { pane: 'pulseDotPane' }).addTo(map);
+      const noteLayer = L.layerGroup(null, { pane: 'notePane' }).addTo(map);
+
+      const showState = { flights: true, intercity: true, regional: true };
+      const isVisible = (ev) => {
+        if (ev.kind === 'flight') return showState.flights;
+        if (ev.railType === 'Regional') return showState.regional;
+        return showState.intercity;
+      };
+
+      let simMs = START_MS;
+      let playing = false;
+      let speedMode = 'auto';
+      let lastFrame = null;
+      let lastIdx = -1;
+      let noteSeq = 1000;
+      let pulses = [];
+      let notes = [];
+      let lastPulseEndWall = 0;
+      let lastPulseEndPt = null;
+      let lastPulseMs = 0;
+
+      const spawnPulse = (ev, wallNow) => {
+        if (!isVisible(ev)) return;
+        const first = ev.latlngs[0]?.[0] || [0, 0];
+        const lastSeg = ev.latlngs[ev.latlngs.length - 1] || [];
+        const last = lastSeg[lastSeg.length - 1] || first;
+
+        // If this leg starts near where the previous leg ended within 3 days, chain it seamlessly!
+        let startWall = wallNow;
+        if (lastPulseEndPt && Math.abs(ev.ms - lastPulseMs) <= 3 * MS_PER_DAY) {
+          const gapMi = distMi(lastPulseEndPt[0], lastPulseEndPt[1], first[0], first[1]);
+          if (gapMi <= 50 && lastPulseEndWall > wallNow) {
+            startWall = lastPulseEndWall;
+          }
+        }
+        lastPulseEndWall = startWall + TRAVEL_MS;
+        lastPulseEndPt = last;
+        lastPulseMs = ev.ms;
+        const line = L.polyline([], {
+          color: ev.color,
+          weight: ev.kind === 'flight' ? 2.6 : (RAIL_WEIGHTS[ev.railType] || 3),
+          opacity: 0.92,
+          dashArray: ev.kind === 'flight' ? '5, 5' : null,
+          interactive: false,
+        }).addTo(pulseLineLayer);
+        const dot = L.circleMarker(first, {
+          pane: 'pulseDotPane',
+          radius: ev.kind === 'flight' ? 3.5 : 3,
+          color: '#161614',
+          weight: 1,
+          fillColor: ev.color,
+          fillOpacity: 1,
+          opacity: 0,
+          interactive: false,
+        }).addTo(pulseDotLayer);
+        pulses.push({ ev, wallNow: startWall, line, dot });
+
+        // Show callout for flights and intercity rail
+        if (ev.kind === 'flight' || ev.railType === 'Intercity') {
+          const midSeg = ev.latlngs[Math.floor(ev.latlngs.length / 2)] || [];
+          const midPt = midSeg[Math.floor(midSeg.length / 2)] || first;
+          const slot = noteSeq++;
+          const html = `<div class="note-callout"><div class="note-meta"><span class="note-dot" style="background:${ev.color}"></span><span>${esc(ev.date)}</span></div><div><b>${esc(ev.title)}</b></div></div>`;
+          const marker = L.marker(midPt, {
+            pane: 'notePane',
+            zIndexOffset: slot,
+            icon: L.divIcon({ className: '', html, iconSize: [0, 0], iconAnchor: [0, 0] }),
+            interactive: false,
+          }).addTo(noteLayer);
+          notes.push({ marker, startWall, shown: false });
+        }
+      };
+
+      const renderStatic = () => {
+        staticLayer.clearLayers();
+        nodeLayer.clearLayers();
+
+        let flCount = 0, flMiles = 0, rlCount = 0, rlMiles = 0;
+        const airports = new Set();
+        const recent = [];
+
+        for (let i = 0; i < events.length; i++) {
+          const ev = events[i];
+          if (ev.ms > simMs) break;
+          if (!isVisible(ev)) continue;
+
+          if (ev.kind === 'flight') {
+            flCount++;
+            flMiles += ev.miles;
+            airports.add(ev.orig);
+            airports.add(ev.dest);
+          } else {
+            rlCount++;
+            rlMiles += ev.miles;
+          }
+          recent.push(ev);
+
+          L.polyline(ev.latlngs, {
+            color: ev.color,
+            weight: ev.kind === 'flight' ? 1.8 : (RAIL_WEIGHTS[ev.railType] || 2.5),
+            opacity: ev.kind === 'flight' ? 0.55 : 0.82,
+            interactive: false,
+          }).addTo(staticLayer);
+        }
+
+        // Airport nodes
+        if (showState.flights) {
+          airports.forEach((code) => {
+            const a = AP[code];
+            if (!a) return;
+            L.circleMarker([a.lat, a.lon], {
+              radius: 3.5,
+              color: '#fff',
+              weight: 1,
+              fillColor: '#161614',
+              fillOpacity: 0.9,
+              interactive: true,
+            }).bindTooltip(`<b>${esc(code)}</b> — ${esc(a.c || a.n || '')}`, { sticky: false }).addTo(nodeLayer);
+          });
+        }
+
+        // Rail city nodes
+        let rcCount = 0;
+        if (showState.intercity || showState.regional) {
+          railCities.forEach((c) => {
+            if (c.ms > simMs) return;
+            rcCount++;
+            L.circleMarker([c.lat, c.lon], {
+              radius: 2.8,
+              color: '#161614',
+              weight: 0,
+              fillColor: '#000080',
+              fillOpacity: 0.85,
+            }).bindTooltip(`<b>${esc(c.city)}, ${esc(c.state)}</b><br>${esc(c.type || '')}`, { sticky: false }).addTo(nodeLayer);
+          });
+        }
+
+        $('kpi-fl').textContent = nf(flCount);
+        $('kpi-fl-mi').textContent = `${nf(flMiles)} mi`;
+        $('kpi-rl').textContent = nf(rlCount);
+        $('kpi-rl-mi').textContent = `${nf(rlMiles)} mi`;
+        $('kpi-ap').textContent = nf(airports.size);
+        $('kpi-rc').textContent = nf(rcCount);
+
+        const feedEl = $('feed');
+        const tail = recent.slice(-14).reverse();
+        if (!tail.length) {
+          feedEl.innerHTML = '<div class="feed-sub">Press Play or drag the scrubber to animate trips.</div>';
+        } else {
+          feedEl.innerHTML = tail.map((ev) => {
+            const badge = ev.kind === 'flight' ? 'FLIGHT' : (ev.approx ? `${ev.railType.toUpperCase()} EST.` : ev.railType.toUpperCase());
+            return `<div class="feed-item">` +
+              `<span class="feed-date">${esc(ev.date)}</span>` +
+              `<div><div class="feed-title"><span class="badge" style="background:${ev.color}">${badge}</span>${esc(ev.title)}</div>` +
+              `<div class="feed-sub">${esc(ev.subtitle)} · ${nf(ev.miles)} mi</div></div>` +
+              `</div>`;
+          }).join('');
+        }
+      };
+
+      const updateUI = () => {
+        $('date-readout').textContent = fmtDate(simMs);
+        $('scrubber').value = Math.max(0, Math.min(1, (simMs - START_MS) / TOTAL_MS));
+      };
+
+      const seekTo = (ms) => {
+        simMs = Math.max(START_MS, Math.min(END_MS, ms));
+        pulseLineLayer.clearLayers();
+        pulseDotLayer.clearLayers();
+        noteLayer.clearLayers();
+        pulses = [];
+        notes = [];
+        lastIdx = -1;
+        while (lastIdx + 1 < events.length && events[lastIdx + 1].ms <= simMs) lastIdx++;
+        renderStatic();
+        updateUI();
+      };
+
+      const tick = (wallNow) => {
+        if (lastFrame === null) lastFrame = wallNow;
+        const dt = Math.min(0.05, (wallNow - lastFrame) / 1000);
+        lastFrame = wallNow;
+
+        if (playing) {
+          const SPLIT_2024_MS = Date.UTC(2025, 0, 1);
+          const baseDaysPerSec = simMs < SPLIT_2024_MS ? 180 : 32;
+          let daysPerSec = baseDaysPerSec;
+
+          if (speedMode === 'auto') {
+            // Adaptive pacing: fast through quiet stretches, slow down when an event is coming up or active
+            const nextEv = lastIdx + 1 < events.length ? events[lastIdx + 1] : null;
+            const daysToNext = nextEv ? (nextEv.ms - simMs) / MS_PER_DAY : 999;
+            if (pulses.length > 0 || daysToNext <= 5) {
+              daysPerSec = 10; // slow down so active trips & callouts are easy to see
+            } else if (daysToNext <= 20) {
+              daysPerSec = 35;
+            } else if (daysToNext <= 60) {
+              daysPerSec = 95;
+            } else {
+              daysPerSec = 280; // breeze through quiet gaps
+            }
+          } else {
+            daysPerSec = baseDaysPerSec * parseFloat(speedMode);
+          }
+          simMs += dt * daysPerSec * MS_PER_DAY;
+          if (simMs >= END_MS) {
+            simMs = END_MS;
+            playing = false;
+            $('play-btn').textContent = 'Replay';
+          }
+          let advanced = false;
+          while (lastIdx + 1 < events.length && events[lastIdx + 1].ms <= simMs) {
+            lastIdx++;
+            spawnPulse(events[lastIdx], wallNow);
+            advanced = true;
+          }
+          if (advanced) renderStatic();
+          updateUI();
+        }
+
+        pulses = pulses.filter((p) => {
+          const e = wallNow - p.wallNow;
+          if (e < 0) return true;
+          if (e < TRAVEL_MS) {
+            const t = e / TRAVEL_MS;
+            const frac = t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
+            const segs = sliceMulti(p.ev.latlngs, frac);
+            p.line.setLatLngs(segs);
+            const lastSeg = segs[segs.length - 1] || [];
+            if (lastSeg.length) {
+              p.dot.setLatLng(lastSeg[lastSeg.length - 1]);
+              p.dot.setStyle({ opacity: 1, fillOpacity: 1 });
+            }
+            return true;
+          }
+          const fe = e - TRAVEL_MS;
+          if (fe < FADE_MS) {
+            p.line.setLatLngs(p.ev.latlngs);
+            p.line.setStyle({ opacity: (1 - fe / FADE_MS) * 0.9 });
+            p.dot.setStyle({ opacity: 0, fillOpacity: 0 });
+            return true;
+          }
+          pulseLineLayer.removeLayer(p.line);
+          pulseDotLayer.removeLayer(p.dot);
+          return false;
+        });
+
+        notes = notes.filter((n, idx) => {
+          const el = n.marker.getElement();
+          if (el) el.style.zIndex = String(1000 + idx);
+          const card = el?.querySelector('.note-callout');
+          const e = wallNow - n.startWall;
+          if (!n.shown && card) { card.classList.add('visible'); n.shown = true; }
+          if (e < NOTE_HOLD_MS) return true;
+          if (e < NOTE_HOLD_MS + NOTE_FADE_MS) { if (card) card.classList.remove('visible'); return true; }
+          noteLayer.removeLayer(n.marker);
+          return false;
+        });
+
+        requestAnimationFrame(tick);
+      };
+
+      $('play-btn').addEventListener('click', () => {
+        if (simMs >= END_MS) seekTo(START_MS);
+        playing = !playing;
+        $('play-btn').textContent = playing ? 'Pause' : 'Play';
+        lastFrame = null;
+      });
+      $('speed-select').addEventListener('change', (e) => {
+        speedMode = e.target.value;
+      });
+      $('scrubber').addEventListener('input', (e) => {
+        playing = false;
+        $('play-btn').textContent = 'Play';
+        seekTo(START_MS + parseFloat(e.target.value) * TOTAL_MS);
+      });
+
+      const bindToggle = (id, key) => {
+        $(id).addEventListener('click', () => {
+          showState[key] = !showState[key];
+          $(id).classList.toggle('off', !showState[key]);
+          renderStatic();
+        });
+      };
+      bindToggle('tog-flights', 'flights');
+      bindToggle('tog-intercity', 'intercity');
+      bindToggle('tog-regional', 'regional');
+
+      document.querySelectorAll('#region-jump button').forEach((b) => {
+        b.addEventListener('click', () => {
+          document.querySelectorAll('#region-jump button').forEach((x) => x.classList.toggle('on', x === b));
+          if (b.dataset.view === 'world') map.flyTo([39.5, -40], 3);
+          else if (b.dataset.view === 'na') map.flyTo([39.5, -96], 4);
+          else if (b.dataset.view === 'eu') map.flyTo([48.8, 10], 5);
+        });
+      });
+
+      $('btn-fit').addEventListener('click', () => {
+        const layers = staticLayer.getLayers();
+        if (layers.length) map.fitBounds(L.featureGroup(layers).getBounds(), { padding: [24, 24] });
+      });
+
+      seekTo(START_MS);
+      requestAnimationFrame(tick);
+    })();
+  </script>
+</body>
+</html>
