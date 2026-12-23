@@ -300,19 +300,19 @@
       display: inline-flex;
       flex-direction: column;
       gap: 2px;
-      background: rgba(22, 22, 20, 0.94);
+      background: rgba(22, 22, 20, 0.96);
       color: #fff;
-      border: 1px solid rgba(255, 255, 255, 0.16);
+      border: 1px solid rgba(255, 255, 255, 0.18);
       border-radius: 3px;
       padding: 5px 9px;
       font-family: var(--sans);
       font-size: 11px;
       line-height: 1.25;
       white-space: nowrap;
-      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
-      transform: translate(-50%, -120%);
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.24);
+      transform: translate(var(--note-x, -50%), var(--note-y, -120%));
       opacity: 0;
-      transition: opacity 220ms ease;
+      transition: opacity 220ms ease, transform 220ms ease;
       pointer-events: none;
     }
     .note-callout.visible { opacity: 1; }
@@ -365,7 +365,7 @@
         <input id="scrubber" type="range" min="0" max="1" step="0.0005" value="0" />
         <span id="end-yr" class="year-label">—</span>
       </div>
-      <button id="follow-btn" class="btn on" type="button" title="Follow active trips smoothly">Auto-Follow: On</button>
+      <button id="follow-btn" class="btn" type="button" title="Follow active trips smoothly">Auto-Follow: Off</button>
       <div class="seg" id="region-jump">
         <button data-view="world" class="on">World</button>
         <button data-view="na">North America</button>
@@ -566,14 +566,14 @@
   "Rochester, NY|New York State Fair, NY": "2025-08-30",
   "NYF|ROC": "2025-08-30",
   "ROC|NYF": "2025-08-30",
-  "Detroit, MI|Chicago, IL": "2024-02-09",
-  "Chicago, IL|Detroit, MI": "2024-02-09",
-  "DET|CHI": "2024-02-09",
-  "CHI|DET": "2024-02-09",
-  "Chicago, IL|Milwaukee-Downtown, WI": "2024-02-11",
-  "Milwaukee-Downtown, WI|Chicago, IL": "2024-02-11",
-  "CHI|MKE": "2024-02-11",
-  "MKE|CHI": "2024-02-11",
+  "Detroit, MI|Chicago, IL": "2024-02-16",
+  "Chicago, IL|Detroit, MI": "2024-02-16",
+  "DET|CHI": "2024-02-16",
+  "CHI|DET": "2024-02-16",
+  "Chicago, IL|Milwaukee-Downtown, WI": "2024-02-18",
+  "Milwaukee-Downtown, WI|Chicago, IL": "2024-02-18",
+  "CHI|MKE": "2024-02-18",
+  "MKE|CHI": "2024-02-18",
   "Portland, OR|Emeryville, CA": "2024-03-06",
   "Emeryville, CA|Portland, OR": "2024-03-06",
   "PDX|EMY": "2024-03-06",
@@ -736,7 +736,6 @@
   "Frankfurt Ostendstra\u00dfe, DE|Frankfurt Flughafen Regionalbf, DE": "2026-12-11"
 };
 
-
       const distMi = (lat1, lon1, lat2, lon2) => {
         const toR = (x) => (x * Math.PI) / 180;
         const dLat = toR(lat2 - lat1), dLon = toR(lon2 - lon1);
@@ -876,7 +875,7 @@
       let lastPulseEndWall = 0;
       let lastPulseEndPt = null;
       let lastPulseMs = 0;
-      let autoFollow = true;
+      let autoFollow = false;
       let lastFollowWall = 0;
 
       const spawnPulse = (ev, wallNow) => {
@@ -885,15 +884,16 @@
         const lastSeg = ev.latlngs[ev.latlngs.length - 1] || [];
         const last = lastSeg[lastSeg.length - 1] || first;
 
-        // If this leg starts near where the previous leg ended within 3 days, chain it seamlessly!
+        // Chain sequential legs within 3 days (including rail -> nearby flight transfers like Emeryville/SFO)
         let startWall = wallNow;
-        if (lastPulseEndPt && Math.abs(ev.ms - lastPulseMs) <= 3 * MS_PER_DAY) {
+        const maxActiveEnd = pulses.reduce((m, p) => Math.max(m, p.wallNow + TRAVEL_MS), lastPulseEndWall);
+        if (lastPulseEndPt && Math.abs(ev.ms - lastPulseMs) <= 3 * MS_PER_DAY && maxActiveEnd > wallNow) {
           const gapMi = distMi(lastPulseEndPt[0], lastPulseEndPt[1], first[0], first[1]);
-          if (gapMi <= 50 && lastPulseEndWall > wallNow) {
-            startWall = lastPulseEndWall;
+          if (gapMi <= 160) {
+            startWall = maxActiveEnd + 140;
           }
         }
-        lastPulseEndWall = startWall + TRAVEL_MS;
+        lastPulseEndWall = Math.max(lastPulseEndWall, startWall + TRAVEL_MS);
         lastPulseEndPt = last;
         lastPulseMs = ev.ms;
         const line = L.polyline([], {
@@ -934,11 +934,7 @@
           lastFollowWall = wallNow;
           const targetLat = (first[0] + last[0]) / 2;
           const targetLon = (first[1] + last[1]) / 2;
-          const spanLat = Math.abs(first[0] - last[0]);
-          const spanLon = Math.abs(first[1] - last[1]);
-          const span = Math.max(spanLat, spanLon);
-          const targetZoom = span > 60 ? 3 : (span > 22 ? 4 : (span > 8 ? 5 : 6));
-          map.flyTo([targetLat, targetLon], targetZoom, { duration: 0.85, easeLinearity: 0.35 });
+          map.panTo([targetLat, targetLon], { animate: true, duration: 0.65, easeLinearity: 0.35 });
         }
       };
 
@@ -1116,16 +1112,52 @@
           return false;
         });
 
-        notes = notes.filter((n, idx) => {
-          const el = n.marker.getElement();
-          if (el) el.style.zIndex = String(1000 + idx);
-          const card = el?.querySelector('.note-callout');
+        // Keep at most 3 callouts visible at once and shift newer ones vertically to avoid overlap
+        const activeNotes = [];
+        notes = notes.filter((n) => {
           const e = wallNow - n.startWall;
-          if (!n.shown && card) { card.classList.add('visible'); n.shown = true; }
-          if (e < NOTE_HOLD_MS) return true;
-          if (e < NOTE_HOLD_MS + NOTE_FADE_MS) { if (card) card.classList.remove('visible'); return true; }
+          if (e < NOTE_HOLD_MS + NOTE_FADE_MS) {
+            activeNotes.push(n);
+            return true;
+          }
           noteLayer.removeLayer(n.marker);
           return false;
+        });
+        const visibleNotes = activeNotes.slice(-3);
+        const hiddenNotes = activeNotes.slice(0, -3);
+        hiddenNotes.forEach((n) => {
+          const card = n.marker.getElement()?.querySelector('.note-callout');
+          if (card) card.classList.remove('visible');
+        });
+        const placedBoxes = [];
+        visibleNotes.forEach((n, idx) => {
+          const el = n.marker.getElement();
+          if (!el) return;
+          el.style.zIndex = String(2000 + idx);
+          const card = el.querySelector('.note-callout');
+          const e = wallNow - n.startWall;
+          if (card) {
+            if (e >= 0 && e < NOTE_HOLD_MS) card.classList.add('visible');
+            else card.classList.remove('visible');
+            const pt = map.latLngToContainerPoint(n.marker.getLatLng());
+            const w = card.offsetWidth || 150;
+            const h = card.offsetHeight || 34;
+            let shiftY = -h - 10;
+            for (let attempt = 0; attempt < 6; attempt++) {
+              const box = { left: pt.x - w / 2, right: pt.x + w / 2, top: pt.y + shiftY, bottom: pt.y + shiftY + h };
+              const collides = placedBoxes.some((b) =>
+                box.left < b.right + 8 && box.right > b.left - 8 &&
+                box.top < b.bottom + 6 && box.bottom > b.top - 6
+              );
+              if (!collides) {
+                placedBoxes.push(box);
+                break;
+              }
+              shiftY -= (h + 8);
+            }
+            card.style.setProperty('--note-x', `${(-w / 2).toFixed(1)}px`);
+            card.style.setProperty('--note-y', `${shiftY.toFixed(1)}px`);
+          }
         });
 
         requestAnimationFrame(tick);
