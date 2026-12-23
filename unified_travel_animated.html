@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Unified Travel Log — Flights & Rail Animated</title>
+  <title>Unified Travel Log — Flights &amp; Rail Animated</title>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" crossorigin="" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js" crossorigin=""></script>
   <style>
@@ -398,7 +398,7 @@
             <button type="button" class="chip" id="tog-regional"><i class="swatch" style="background:#cc2929"></i>Regional Rail</button>
           </div>
           <div class="filter-row" style="margin-top:4px;">
-            <span style="color:var(--mut)">Carriers & operators</span>
+            <span style="color:var(--mut)">Carriers &amp; operators</span>
             <button type="button" id="btn-fit" class="btn" style="padding:2px 8px;font-size:11px;">Fit visible</button>
           </div>
         </div>
@@ -420,7 +420,7 @@
       'use strict';
 
       const TILES = 'https://a.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png?key=cb1_29jn_1_8d2900ea2e749aa56f2aff9c';
-      const ATTR = 'Maps © Carto, Data © OpenStreetMap contributors';
+      const ATTR = 'Maps &copy; Carto, Data &copy; OpenStreetMap contributors';
       const RAIL_COLORS = { Intercity: '#000080', Regional: '#cc2929' };
       const RAIL_WEIGHTS = { Intercity: 3.5, Regional: 2.2 };
       const MS_PER_DAY = 86400000;
@@ -431,7 +431,7 @@
 
       const $ = (id) => document.getElementById(id);
       const nf = (n) => Math.round(n).toLocaleString();
-      const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&', '<': '<', '>': '>', '"': '"' }[c]));
+      const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
       const fmtDate = (ms) => {
         const d = new Date(ms);
         const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -532,36 +532,217 @@
         ms: c.year ? Date.UTC(c.year, 0, 1) : Date.UTC(2018, 0, 1),
       }));
 
-      // Index flights by region/airport for heuristic long-distance rail slotting
+      // Exact rail dates embedded from Rail Records.xlsx (Consolidated sheet, 60 dated routes)
+      const RAIL_DATES = {
+  "New Rochelle, NY|Stamford, CT": "2020-02-01",
+  "Stamford, CT|New Rochelle, NY": "2020-02-01",
+  "NRO|STM": "2020-02-01",
+  "STM|NRO": "2020-02-01",
+  "Washington, DC|Richmond, VA": "2024-01-30",
+  "Richmond, VA|Washington, DC": "2024-01-30",
+  "WAS|RVM": "2024-01-30",
+  "RVM|WAS": "2024-01-30",
+  "New York State Fair, NY|Rochester, NY": "2025-08-30",
+  "Rochester, NY|New York State Fair, NY": "2025-08-30",
+  "NYF|ROC": "2025-08-30",
+  "ROC|NYF": "2025-08-30",
+  "Detroit, MI|Chicago, IL": "2024-02-09",
+  "Chicago, IL|Detroit, MI": "2024-02-09",
+  "DET|CHI": "2024-02-09",
+  "CHI|DET": "2024-02-09",
+  "Chicago, IL|Milwaukee-Downtown, WI": "2024-02-11",
+  "Milwaukee-Downtown, WI|Chicago, IL": "2024-02-11",
+  "CHI|MKE": "2024-02-11",
+  "MKE|CHI": "2024-02-11",
+  "Portland, OR|Emeryville, CA": "2024-03-06",
+  "Emeryville, CA|Portland, OR": "2024-03-06",
+  "PDX|EMY": "2024-03-06",
+  "EMY|PDX": "2024-03-06",
+  "Portland, ME|Boston, MA": "2025-08-31",
+  "Boston, MA|Portland, ME": "2025-08-31",
+  "POR|BON": "2025-08-31",
+  "BON|POR": "2025-08-31",
+  "Boston, MA|New Haven, CT": "2025-09-07",
+  "New Haven, CT|Boston, MA": "2025-09-07",
+  "BOS|NHV": "2025-09-07",
+  "NHV|BOS": "2025-09-07",
+  "New Orleans, LA|Chicago, IL": "2024-05-09",
+  "Chicago, IL|New Orleans, LA": "2024-05-09",
+  "NOL|CHI": "2024-05-09",
+  "CHI|NOL": "2024-05-09",
+  "Chicago, IL|White Sulphur Springs, WV": "2024-05-10",
+  "White Sulphur Springs, WV|Chicago, IL": "2024-05-10",
+  "CHI|WSS": "2024-05-10",
+  "WSS|CHI": "2024-05-10",
+  "White Sulphur Springs, WV|Alexandria, VA": "2024-05-11",
+  "Alexandria, VA|White Sulphur Springs, WV": "2024-05-11",
+  "WSS|ALX": "2024-05-11",
+  "ALX|WSS": "2024-05-11",
+  "New York, NY|Albany-Rensselaer, NY": "2019-04-01",
+  "Albany-Rensselaer, NY|New York, NY": "2019-04-01",
+  "NYP|ALB": "2019-04-01",
+  "ALB|NYP": "2019-04-01",
+  "Montreal, QC|New York, NY": "2025-01-07",
+  "New York, NY|Montreal, QC": "2025-01-07",
+  "MTR|NYP": "2025-01-07",
+  "NYP|MTR": "2025-01-07",
+  "New Haven, CT|New York, NY": "2026-04-25",
+  "New York, NY|New Haven, CT": "2026-04-25",
+  "NHV|NYP": "2026-04-25",
+  "NYP|NHV": "2026-04-25",
+  "Hartford, CT|New Haven, CT": "2025-07-23",
+  "New Haven, CT|Hartford, CT": "2025-07-23",
+  "HFD|NHV": "2025-07-23",
+  "NHV|HFD": "2025-07-23",
+  "Fort Lauderdale Airport|Miami": "2025-07-20",
+  "Miami|Fort Lauderdale Airport": "2025-07-20",
+  "MiamiCentral|Fort Lauderdale": "2025-07-20",
+  "Fort Lauderdale|MiamiCentral": "2025-07-20",
+  "Kansas City, MO|St. Louis, MO": "2026-01-02",
+  "St. Louis, MO|Kansas City, MO": "2026-01-02",
+  "KCY|STL": "2026-01-02",
+  "STL|KCY": "2026-01-02",
+  "Buffalo, NY|Chicago, IL": "2026-05-30",
+  "Chicago, IL|Buffalo, NY": "2026-05-30",
+  "BUF|CHI": "2026-05-30",
+  "CHI|BUF": "2026-05-30",
+  "London St Pancras, UK|Brussels-Midi, BE": "2016-04-26",
+  "Brussels-Midi, BE|London St Pancras, UK": "2016-04-26",
+  "Brussels-Midi, BE|Brugge, BE": "2027-04-29",
+  "Brugge, BE|Brussels-Midi, BE": "2027-04-29",
+  "London St Pancras, UK|Dover Priory, UK": "2018-12-23",
+  "Dover Priory, UK|London St Pancras, UK": "2018-12-23",
+  "STP|DVP": "2018-12-23",
+  "DVP|STP": "2018-12-23",
+  "Roma Termini, IT|Napoli Centrale, IT": "2019-12-20",
+  "Napoli Centrale, IT|Roma Termini, IT": "2019-12-20",
+  "Napoli Centrale, IT|Firenze S.M.N., IT": "2019-12-23",
+  "Firenze S.M.N., IT|Napoli Centrale, IT": "2019-12-23",
+  "Firenze S.M.N., IT|Bologna Centrale, IT": "2019-12-25",
+  "Bologna Centrale, IT|Firenze S.M.N., IT": "2019-12-25",
+  "Bologna Centrale, IT|Venezia Santa Lucia, IT": "2019-12-30",
+  "Venezia Santa Lucia, IT|Bologna Centrale, IT": "2019-12-30",
+  "Wien Hbf, AT|Bratislava hl. st., SK": "2022-03-16",
+  "Bratislava hl. st., SK|Wien Hbf, AT": "2022-03-16",
+  "Bordeaux-Saint-Jean, FR|Arcachon, FR": "2024-06-01",
+  "Arcachon, FR|Bordeaux-Saint-Jean, FR": "2024-06-01",
+  "Bordeaux-Saint-Jean, FR|N\u00eemes, FR": "2024-06-02",
+  "N\u00eemes, FR|Bordeaux-Saint-Jean, FR": "2024-06-02",
+  "N\u00eemes, FR|Al\u00e8s, FR": "2024-06-03",
+  "Al\u00e8s, FR|N\u00eemes, FR": "2024-06-03",
+  "N\u00eemes, FR|Arles, FR": "2024-06-04",
+  "Arles, FR|N\u00eemes, FR": "2024-06-04",
+  "Avignon-Centre, FR|N\u00eemes, FR": "2024-06-05",
+  "N\u00eemes, FR|Avignon-Centre, FR": "2024-06-05",
+  "N\u00eemes, FR|Toulon, FR": "2024-06-06",
+  "Toulon, FR|N\u00eemes, FR": "2024-06-06",
+  "Toulon, FR|Nice-Ville, FR": "2024-06-06",
+  "Nice-Ville, FR|Toulon, FR": "2024-06-06",
+  "Monaco-Monte-Carlo, MC|Nice-Ville, FR": "2024-06-07",
+  "Nice-Ville, FR|Monaco-Monte-Carlo, MC": "2024-06-07",
+  "Nice-Ville, FR|Ventimiglia, IT": "2024-06-08",
+  "Ventimiglia, IT|Nice-Ville, FR": "2024-06-08",
+  "Ventimiglia, IT|Milano Centrale, IT": "2024-06-08",
+  "Milano Centrale, IT|Ventimiglia, IT": "2024-06-08",
+  "Hoofddorp, NL|Den Haag Centraal, NL": "2024-06-19",
+  "Den Haag Centraal, NL|Hoofddorp, NL": "2024-06-19",
+  "Amsterdam Centraal, NL|Brussels-Midi, BE": "2024-06-20",
+  "Brussels-Midi, BE|Amsterdam Centraal, NL": "2024-06-20",
+  "London Euston, UK|Chester, UK": "2024-06-20",
+  "Chester, UK|London Euston, UK": "2024-06-20",
+  "EUS|CTR": "2024-06-20",
+  "CTR|EUS": "2024-06-20",
+  "Chester, UK|Holyhead, UK": "2024-06-22",
+  "Holyhead, UK|Chester, UK": "2024-06-22",
+  "CTR|HHD": "2024-06-22",
+  "HHD|CTR": "2024-06-22",
+  "Dublin Connolly, IE|Belfast Grand Central, UK": "2024-06-13",
+  "Belfast Grand Central, UK|Dublin Connolly, IE": "2024-06-13",
+  "Edinburgh Waverley, UK|York, UK": "2025-10-10",
+  "York, UK|Edinburgh Waverley, UK": "2025-10-10",
+  "EDB|YRK": "2025-10-10",
+  "YRK|EDB": "2025-10-10",
+  "York, UK|Scarborough, UK": "2025-10-11",
+  "Scarborough, UK|York, UK": "2025-10-11",
+  "YRK|SCA": "2025-10-11",
+  "SCA|YRK": "2025-10-11",
+  "York, UK|Huddersfield, UK": "2025-10-12",
+  "Huddersfield, UK|York, UK": "2025-10-12",
+  "YRK|HUD": "2025-10-12",
+  "HUD|YRK": "2025-10-12",
+  "Huddersfield, UK|Manchester Piccadilly, UK": "2025-10-12",
+  "Manchester Piccadilly, UK|Huddersfield, UK": "2025-10-12",
+  "HUD|MAN": "2025-10-12",
+  "MAN|HUD": "2025-10-12",
+  "Manchester Piccadilly, UK|Hope (Derbyshire), UK": "2025-10-13",
+  "Hope (Derbyshire), UK|Manchester Piccadilly, UK": "2025-10-13",
+  "MAN|HOP": "2025-10-13",
+  "HOP|MAN": "2025-10-13",
+  "Edale, UK|Manchester Piccadilly, UK": "2025-10-13",
+  "Manchester Piccadilly, UK|Edale, UK": "2025-10-13",
+  "EDL|MAN": "2025-10-13",
+  "MAN|EDL": "2025-10-13",
+  "Manchester Oxford Road, UK|Warrington Bank Quay, UK": "2025-10-14",
+  "Warrington Bank Quay, UK|Manchester Oxford Road, UK": "2025-10-14",
+  "MCO|WBQ": "2025-10-14",
+  "WBQ|MCO": "2025-10-14",
+  "Warrington Bank Quay, UK|Edinburgh Waverley, UK": "2025-10-14",
+  "Edinburgh Waverley, UK|Warrington Bank Quay, UK": "2025-10-14",
+  "WBQ|EDB": "2025-10-14",
+  "EDB|WBQ": "2025-10-14",
+  "Edinburgh Waverley, UK|Newcastle, UK": "2026-09-02",
+  "Newcastle, UK|Edinburgh Waverley, UK": "2026-09-02",
+  "EDB|NCL": "2026-09-02",
+  "NCL|EDB": "2026-09-02",
+  "Newcastle, UK|Newark North Gate, UK": "2026-09-03",
+  "Newark North Gate, UK|Newcastle, UK": "2026-09-03",
+  "NCL|NNG": "2026-09-03",
+  "NNG|NCL": "2026-09-03",
+  "Newark North Gate, UK|London King's Cross, UK": "2026-09-04",
+  "London King's Cross, UK|Newark North Gate, UK": "2026-09-04",
+  "NNG|KGX": "2026-09-04",
+  "KGX|NNG": "2026-09-04",
+  "London Bridge, UK|Gatwick Airport, UK": "2026-09-06",
+  "Gatwick Airport, UK|London Bridge, UK": "2026-09-06",
+  "LBG|GTW": "2026-09-06",
+  "GTW|LBG": "2026-09-06",
+  "Wien Hbf, AT|Brno hl.n., CZ": "2022-03-20",
+  "Brno hl.n., CZ|Wien Hbf, AT": "2022-03-20",
+  "Mus\u00e9e d'Orsay, FR|Versailles Ch\u00e2teau Rive Gauche, FR": "2018-04-02",
+  "Versailles Ch\u00e2teau Rive Gauche, FR|Mus\u00e9e d'Orsay, FR": "2018-04-02",
+  "A\u00e9roport CDG 2 TGV, FR|Luxembourg, FR": "2026-10-28",
+  "Luxembourg, FR|A\u00e9roport CDG 2 TGV, FR": "2026-10-28",
+  "Frankfurt Flughafen Regionalbf, DE|Frankfurt Ostendstra\u00dfe, DE": "2026-12-11",
+  "Frankfurt Ostendstra\u00dfe, DE|Frankfurt Flughafen Regionalbf, DE": "2026-12-11"
+};
+
+
+      const distMi = (lat1, lon1, lat2, lon2) => {
+        const toR = (x) => (x * Math.PI) / 180;
+        const dLat = toR(lat2 - lat1), dLon = toR(lon2 - lon1);
+        const a = Math.sin(dLat / 2) ** 2 + Math.cos(toR(lat1)) * Math.cos(toR(lat2)) * Math.sin(dLon / 2) ** 2;
+        return 2 * 3958.756 * Math.asin(Math.min(1, Math.sqrt(a)));
+      };
+
       const flightList = Array.isArray(flightData?.flights) ? flightData.flights : [];
-      const REGION_MAP = {
-        UK: 'eu', IE: 'eu', FR: 'eu', DE: 'eu', NL: 'eu', BE: 'eu', CH: 'eu', AT: 'eu',
-        IT: 'eu', ES: 'eu', PT: 'eu', DK: 'eu', SE: 'eu', NO: 'eu', CZ: 'eu', PL: 'eu',
-        LHR: 'eu', LGW: 'eu', STN: 'eu', LTN: 'eu', LCY: 'eu', MAN: 'eu', EDI: 'eu',
-        DUB: 'eu', CDG: 'eu', ORY: 'eu', FRA: 'eu', AMS: 'eu', BRU: 'eu', ZRH: 'eu',
-      };
-      const regionOfCoord = (lon, lat) => {
-        if (lon > -25 && lon < 40 && lat > 34 && lat < 72) return 'eu';
-        return 'na';
-      };
       const nearestFlightMs = (latlngs, fallbackYear) => {
         const flat = [];
         latlngs.forEach((seg) => seg.forEach((p) => flat.push(p)));
         if (!flat.length || !flightList.length) return Date.UTC(fallbackYear, 5, 15);
         const start = flat[0], end = flat[flat.length - 1];
-        const reg = regionOfCoord(start[1], start[0]);
-        const candidates = flightList.filter((f) => {
-          const a1 = f[2], a2 = f[3];
-          const r1 = REGION_MAP[a1] || (AP[a1] ? regionOfCoord(AP[a1].lon, AP[a1].lat) : 'na');
-          const r2 = REGION_MAP[a2] || (AP[a2] ? regionOfCoord(AP[a2].lon, AP[a2].lat) : 'na');
-          return r1 === reg || r2 === reg;
-        });
-        const pool = candidates.length ? candidates : flightList;
-        // Prefer flight closest to midpoint of fallbackYear, or exact year match
-        const yearMatches = pool.filter((f) => f[0] === fallbackYear);
-        const pick = (yearMatches.length ? yearMatches : pool);
-        const mid = pick[Math.floor(pick.length / 2)];
-        const [fy, fm, fd] = mid[4].split('-').map(Number);
+        const yearPool = flightList.filter((f) => f[0] === fallbackYear);
+        const pool = yearPool.length ? yearPool : flightList;
+        let best = null, bestDist = Infinity;
+        for (const f of pool) {
+          for (const code of [f[2], f[3]]) {
+            const a = AP[code];
+            if (!a) continue;
+            const d = Math.min(distMi(start[0], start[1], a.lat, a.lon), distMi(end[0], end[1], a.lat, a.lon));
+            if (d < bestDist) { bestDist = d; best = f; }
+          }
+        }
+        const chosen = (best && bestDist <= 60) ? best : pool[Math.floor(pool.length / 2)];
+        const [fy, fm, fd] = chosen[4].split('-').map(Number);
         return Date.UTC(fy, fm - 1, fd);
       };
 
@@ -571,24 +752,27 @@
           const y = r.year || 2018;
           const latlngs = r.coords.map((seg) => seg.map(([lon, lat]) => [lat, lon]));
           const miles = typeof r.miles === 'number' ? r.miles : segDistMi(r.coords);
-          const isLongDistance = (r.type === 'Intercity') && miles >= 120;
-          const hasExactDate = Boolean(r.isoDate || r.date);
+          const orig = String(r.orig || '').trim();
+          const dest = String(r.dest || '').trim();
+          const lookupDate = r.isoDate || r.date || RAIL_DATES[`${orig}|${dest}`] || RAIL_DATES[`${dest}|${orig}`];
+
           let ms = Date.UTC(y, 0, 15);
           let approx = false;
+          let dateLabel = `${y}`;
 
-          if (hasExactDate) {
-            const raw = String(r.isoDate || r.date).slice(0, 10);
+          if (lookupDate) {
+            const raw = String(lookupDate).slice(0, 10);
             const [ry, rm, rd] = raw.split('-').map(Number);
-            if (ry && rm && rd) ms = Date.UTC(ry, rm - 1, rd);
-          } else if (isLongDistance) {
+            if (ry && rm && rd) {
+              ms = Date.UTC(ry, rm - 1, rd);
+              dateLabel = raw;
+            }
+          } else if ((r.type === 'Intercity') && miles >= 120) {
             ms = nearestFlightMs(latlngs, y);
             approx = true;
+            const dObj = new Date(ms);
+            dateLabel = `~${String(dObj.getUTCMonth() + 1).padStart(2, '0')}/${String(dObj.getUTCDate()).padStart(2, '0')}/${dObj.getUTCFullYear()}`;
           }
-
-          const dObj = new Date(ms);
-          const dateLabel = approx
-            ? `~${String(dObj.getUTCMonth() + 1).padStart(2, '0')}/${String(dObj.getUTCDate()).padStart(2, '0')}/${dObj.getUTCFullYear()}`
-            : `${y}`;
 
           events.push({
             kind: 'rail',
@@ -597,7 +781,7 @@
             date: dateLabel,
             approx,
             year: y,
-            title: r.line || r.segment || `${r.orig} – ${r.dest}`,
+            title: r.line || r.segment || `${orig} – ${dest}`,
             subtitle: `${r.operator || 'Rail'} · ${r.type || 'Rail'}${approx ? ' (est. from flights)' : ''}`,
             miles,
             color: RAIL_COLORS[r.type] || '#000080',
@@ -649,9 +833,27 @@
       let noteSeq = 1000;
       let pulses = [];
       let notes = [];
+      let lastPulseEndWall = 0;
+      let lastPulseEndPt = null;
+      let lastPulseMs = 0;
 
       const spawnPulse = (ev, wallNow) => {
         if (!isVisible(ev)) return;
+        const first = ev.latlngs[0]?.[0] || [0, 0];
+        const lastSeg = ev.latlngs[ev.latlngs.length - 1] || [];
+        const last = lastSeg[lastSeg.length - 1] || first;
+
+        // If this leg starts near where the previous leg ended within 3 days, chain it seamlessly!
+        let startWall = wallNow;
+        if (lastPulseEndPt && Math.abs(ev.ms - lastPulseMs) <= 3 * MS_PER_DAY) {
+          const gapMi = distMi(lastPulseEndPt[0], lastPulseEndPt[1], first[0], first[1]);
+          if (gapMi <= 50 && lastPulseEndWall > wallNow) {
+            startWall = lastPulseEndWall;
+          }
+        }
+        lastPulseEndWall = startWall + TRAVEL_MS;
+        lastPulseEndPt = last;
+        lastPulseMs = ev.ms;
         const line = L.polyline([], {
           color: ev.color,
           weight: ev.kind === 'flight' ? 2.6 : (RAIL_WEIGHTS[ev.railType] || 3),
@@ -659,7 +861,6 @@
           dashArray: ev.kind === 'flight' ? '5, 5' : null,
           interactive: false,
         }).addTo(pulseLineLayer);
-        const first = ev.latlngs[0]?.[0] || [0, 0];
         const dot = L.circleMarker(first, {
           pane: 'pulseDotPane',
           radius: ev.kind === 'flight' ? 3.5 : 3,
@@ -670,7 +871,7 @@
           opacity: 0,
           interactive: false,
         }).addTo(pulseDotLayer);
-        pulses.push({ ev, wallNow, line, dot });
+        pulses.push({ ev, wallNow: startWall, line, dot });
 
         // Show callout for flights and intercity rail
         if (ev.kind === 'flight' || ev.railType === 'Intercity') {
@@ -684,7 +885,7 @@
             icon: L.divIcon({ className: '', html, iconSize: [0, 0], iconAnchor: [0, 0] }),
             interactive: false,
           }).addTo(noteLayer);
-          notes.push({ marker, startWall: wallNow, shown: false });
+          notes.push({ marker, startWall, shown: false });
         }
       };
 
@@ -819,6 +1020,7 @@
 
         pulses = pulses.filter((p) => {
           const e = wallNow - p.wallNow;
+          if (e < 0) return true;
           if (e < TRAVEL_MS) {
             const t = e / TRAVEL_MS;
             const frac = t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
