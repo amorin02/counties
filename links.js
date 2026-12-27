@@ -1,5 +1,5 @@
 // Keeps the tab and filters in the URL, e.g. #flights&flt-air=JetBlue
-const FILTERS = { summary: ['ry-year'], flights: ['flt-air', 'flt-apt', 'flt-eq'], rail: ['rail-type', 'rail-op', 'rail-yr'] };
+const FILTERS = { summary: ['ry-year'], flights: ['flt-air', 'flt-apt', 'flt-eq', 'flt-mon', 'flt-sp'], rail: ['rail-type', 'rail-op', 'rail-yr'] };
 
 export function initLinks() {
   const tabButton = (t) => document.querySelector(`#tabs button[data-tab="${t}"]`);

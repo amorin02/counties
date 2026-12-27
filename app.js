@@ -653,7 +653,7 @@
   let fLastLaunchedItem = null;
   let fLastChartsWall = 0;
 
-  const fState = { air: '', apt: '', eq: '' };
+  const fState = { air: '', apt: '', eq: '', mon: '', sp: '' };
   let fMode = 'airline', fTopShown = 10;
   let rtMode = 'airport', rtShown = 15;
   let hubMode = 'a';
@@ -727,7 +727,33 @@
     if (grp) return grp.codes.includes(item.from) || grp.codes.includes(item.to);
     return item.from === fState.apt || item.to === fState.apt;
   };
+  // Special filters work on individual flights (legs)
+  const legKey = (l) => `${l[4]}|${l[2]}|${l[3]}`;
+  const inEurope = (code) => AP[code] && AP[code].lon > -35 && AP[code].lon < 45 && AP[code].lat > 35;
+
+  // 25 for 25: JetBlue flights from July 2025 through the JFK-PHX flight that completed it
+  const jb = F.filter((l) => l[1] === 'JetBlue' && l[4] >= '2025-07-01');
+  const last = jb.findIndex((l) => l[2] === 'JFK' && l[3] === 'PHX');
+  const run25 = jb.slice(0, last + 1);
+  const keys25 = new Set(run25.map(legKey));
+  const firsts = new Map();
+  run25.forEach((l) => { if (!firsts.has(l[3])) firsts.set(l[3], l[4]); });
+  $('f-25').innerHTML = `<b>25 for 25</b><table><tr><th>#</th><th>Airport</th><th>First arrival</th></tr>${[...firsts]
+    .map(([ap, date], i) => `<tr><td>${i + 1}</td><td>${esc(ap)}</td><td>${fmtDate(date)}</td></tr>`).join('')}</table>`;
+
+  // Transatlantic: itineraries with a leg to, from or within Europe, including their connecting legs
+  const keysAtl = new Set([...SEG_ITEMS, ...ITIN_ITEMS]
+    .filter((it) => it.legs.some((l) => inEurope(l[2]) || inEurope(l[3])))
+    .flatMap((it) => it.legs.map(legKey)));
+  const special = { 25: keys25, atl: keysAtl };
+
+  $('flt-mon').innerHTML = '<option value="">All months</option>' +
+    'January February March April May June July August September October November December'.split(' ')
+      .map((m, i) => `<option value="${i + 1}">${m}</option>`).join('');
+
   const filteredFlightsAllTime = () => activeItems().filter((it) =>
+    (!fState.mon || Number(it.date.slice(5, 7)) === Number(fState.mon)) &&
+    (!fState.sp || it.legs.some((l) => special[fState.sp].has(legKey(l)))) &&
     (!fState.air || it.legs.some((l) => l[1] === fState.air)) &&
     matchesApt(it) &&
     (!fState.eq || it.legs.some((l) => l[5] === fState.eq))
@@ -759,6 +785,9 @@
     $('flt-air').value = fState.air;
     $('flt-apt').value = fState.apt;
     $('flt-eq').value = fState.eq;
+    $('flt-mon').value = fState.mon;
+    $('flt-sp').value = fState.sp;
+    $('f-25').hidden = fState.sp !== '25';
     fTopShown = 10;
     rtShown = 15;
     renderFlights();
@@ -1305,7 +1334,7 @@
     $('f-ym-count').textContent = unitLabel(2, true);
     $('f-year-title').textContent = fYearMetric === 'miles' ? 'Miles by year' : `${unitLabel(2, true)} by year`;
 
-    const dirty = fSimMs < F_END_MS - 1 || fState.air || fState.apt || fState.eq;
+    const dirty = fSimMs < F_END_MS - 1 || fState.air || fState.apt || fState.eq || fState.mon || fState.sp;
     $('flt-reset').style.display = dirty ? 'inline-block' : 'none';
   }
 
@@ -1489,13 +1518,13 @@
     const FL = filteredFlights(); drawFlightYear(FL); drawFlightTopTable(FL);
   }));
 
-  ['flt-air', 'flt-apt', 'flt-eq'].forEach((id) => $(id).addEventListener('change', () => {
-    setFlightFilter({ air: $('flt-air').value, apt: $('flt-apt').value, eq: $('flt-eq').value });
+  ['flt-air', 'flt-apt', 'flt-eq', 'flt-mon', 'flt-sp'].forEach((id) => $(id).addEventListener('change', () => {
+    setFlightFilter({ air: $('flt-air').value, apt: $('flt-apt').value, eq: $('flt-eq').value, mon: $('flt-mon').value, sp: $('flt-sp').value });
   }));
   $('flt-reset').addEventListener('click', () => {
     stopFlightPlay();
     fSimMs = F_END_MS;
-    setFlightFilter({ air: '', apt: '', eq: '' });
+    setFlightFilter({ air: '', apt: '', eq: '', mon: '', sp: '' });
   });
   document.querySelectorAll('#f-mode button').forEach((b) => b.addEventListener('click', () => {
     fMode = b.dataset.m; fTopShown = 10;
