@@ -629,9 +629,16 @@
   const F_TOTAL_MS = Math.max(1, F_END_MS - F_START_MS);
   const F_SPLIT_2016 = Date.UTC(2016, 0, 1);
   const F_SPLIT_2024 = Date.UTC(2024, 0, 1);
-  const F_FADE_MS = 550;
-  const F_CONN_GAP_MS = 75;
-  const fTravelMs = (miles) => Math.max(520, Math.min(1250, 480 + Math.sqrt(miles || 500) * 8.5));
+  const F_FADE_MS = 450;
+  const F_CONN_GAP_MS = 35;
+  const fTravelMs = (miles, simMs) => {
+    const base = Math.max(280, minMax(240 + Math.sqrt(miles || 500) * 4.5, 280, 580));
+    if (simMs < F_SPLIT_2016) return base * 0.62;
+    if (simMs < F_SPLIT_2024) return base * 0.82;
+    return base;
+  };
+  const minMax = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const sameFlightArea = (a, b) => a === b || cityOf(a) === cityOf(b);
 
   let fView = 'segments'; // 'segments' (default) | 'itineraries'
   let fYearMetric = 'count'; // 'count' | 'miles'
@@ -1314,24 +1321,31 @@
     }
   }
 
+  // Check whether `it` must wait for any in-flight pulse (connecting leg, same-day/next-day chain, or return trip)
+  function isFlightBlocked(it, wallNow) {
+    for (let i = 0; i < fPulses.length; i++) {
+      const p = fPulses[i];
+      if (p.arrived && wallNow >= p.startWall + p.travelMs + F_CONN_GAP_MS) continue;
+      if (wallNow < p.startWall + p.travelMs + F_CONN_GAP_MS) {
+        const dtDays = (it.ms - p.item.ms) / F_MS_PER_DAY;
+        const pairKey = `${p.item.date}|${p.item.from}|${p.item.to}>${it.date}|${it.from}|${it.to}`;
+        const connects = ITIN_PAIRS.has(pairKey) || dtDays <= 1.01;
+        const returnsOrContinues = sameFlightArea(p.item.to, it.from) || sameFlightArea(p.item.from, it.to);
+        if (connects || returnsOrContinues) return true;
+      }
+    }
+    return false;
+  }
+
   // Launch an animated path pulse + moving dot for a flight/itinerary
   function launchFlightItem(it, wallNow) {
     const color = flightData.codeColors[it.code] || AC[it.airline] || flightData.defaultColor;
-    // Ensure connecting / same-day / overnight flights wait until the prior dot arrives
-    let startWall = wallNow;
-    if (fLastLaunchedItem && fLastArrWall > wallNow) {
-      const dtDays = (it.ms - fLastLaunchedItem.ms) / F_MS_PER_DAY;
-      const pairKey = `${fLastLaunchedItem.date}|${fLastLaunchedItem.from}|${fLastLaunchedItem.to}>${it.date}|${it.from}|${it.to}`;
-      const isChain = ITIN_PAIRS.has(pairKey) || dtDays <= 1.01;
-      if (isChain) startWall = Math.max(wallNow, fLastArrWall + F_CONN_GAP_MS);
-    }
-
     const segs = orientedArcLatLngs(it.from, it.to);
     if (!segs || !segs.length) {
       if (fArrivedIds) fArrivedIds.add(it.id);
       return;
     }
-    const travelMs = fTravelMs(it.miles);
+    const travelMs = fTravelMs(it.miles, it.ms);
     const line = L.polyline([], {
       pane: 'fPulsePane', color, weight: 3.2, opacity: 0.92, lineCap: 'round', interactive: false,
     }).addTo(fPulseLayer);
@@ -1341,10 +1355,10 @@
     }).addTo(fDotLayer);
 
     fPulses.push({
-      item: it, segs, startWall, travelMs, fadeMs: F_FADE_MS,
+      item: it, segs, startWall: wallNow, travelMs, fadeMs: F_FADE_MS,
       line, dot, arrived: false,
     });
-    fLastArrWall = startWall + travelMs;
+    fLastArrWall = wallNow + travelMs;
     fLastLaunchedItem = it;
   }
 
@@ -1358,12 +1372,22 @@
 
       if (fPlaying) {
         // Fast early years, moderate slowdown in 2016, slower in 2024+
-        const rate = fSimMs < F_SPLIT_2016 ? 950 : (fSimMs < F_SPLIT_2024 ? 320 : 105);
-        fSimMs = Math.min(F_END_MS, fSimMs + dt * rate * F_MS_PER_DAY);
+        const rate = fSimMs < F_SPLIT_2016 ? 1500 : (fSimMs < F_SPLIT_2024 ? 440 : 130);
+        const nextSim = Math.min(F_END_MS, fSimMs + dt * rate * F_MS_PER_DAY);
 
-        while (fLaunchIdx + 1 < list.length && list[fLaunchIdx + 1].ms <= fSimMs) {
-          fLaunchIdx++;
-          launchFlightItem(list[fLaunchIdx], wallNow);
+        // Hold timeline right before the next flight if its inbound/outbound is still in flight
+        const nextIt = fLaunchIdx + 1 < list.length ? list[fLaunchIdx + 1] : null;
+        if (!(nextIt && nextIt.ms <= nextSim && isFlightBlocked(nextIt, wallNow))) {
+          fSimMs = nextSim;
+          while (fLaunchIdx + 1 < list.length && list[fLaunchIdx + 1].ms <= fSimMs) {
+            const cand = list[fLaunchIdx + 1];
+            if (isFlightBlocked(cand, wallNow)) {
+              fSimMs = Math.min(fSimMs, cand.ms - 1);
+              break;
+            }
+            fLaunchIdx++;
+            launchFlightItem(cand, wallNow);
+          }
         }
 
         const d = new Date(fSimMs);
