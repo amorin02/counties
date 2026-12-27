@@ -22,9 +22,10 @@
   const clear = (node) => { while (node.firstChild) node.removeChild(node.firstChild); };
   const genColor = (i) => `hsl(${Math.round((i * 137.508) % 360)}, ${i % 2 ? 42 : 52}%, ${[38, 48, 56][i % 3]}%)`;
   const niceStep = (maxV) => {
-    const steps = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000];
-    return steps.find((s) => maxV / s <= 5) || 1000;
+    const steps = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000, 10000, 20000, 25000, 50000, 100000, 200000];
+    return steps.find((s) => maxV / s <= 5) || Math.ceil(maxV / 5);
   };
+  const fmtCompact = (v) => (v >= 1000 ? `${(v / 1000).toFixed(v % 1000 === 0 ? 0 : 1)}k` : String(v));
   const topKey = (obj) => {
     let best = null;
     for (const k in obj) {
@@ -423,7 +424,7 @@
   // =========================================================================
   // FLIGHTS
   // =========================================================================
-  const F = flightData.flights;
+  const F = flightData.flights.slice().sort((a, b) => (a[4] < b[4] ? -1 : a[4] > b[4] ? 1 : 0));
   const ARCS = flightData.arcs;
   const AP = flightData.airports;
   const AC = flightData.airlineColors;
@@ -433,7 +434,156 @@
   const cityOf = (code) => (AP[code] ? AP[code].l : code);
   const realCity = (code) => (AP[code] ? AP[code].c : code);
   const perIdx = (y) => PER.findIndex((p) => y >= p.lo && y <= p.hi);
-  const flightMiles = (f) => ARCS[`${f[6]}|${f[7]}`]?.m || 0;
+  const ymOfDate = (iso) => Number(iso.slice(0, 4)) * 100 + Number(iso.slice(5, 7));
+
+  // Client-side great-circle arc + haversine distance for itinerary O&D pairs not in ARCS
+  const dynArcCache = {};
+  function getArc(a, b) {
+    if (ARCS[`${a}|${b}`]) return ARCS[`${a}|${b}`];
+    if (ARCS[`${b}|${a}`]) return ARCS[`${b}|${a}`];
+    const k = a < b ? `${a}|${b}` : `${b}|${a}`;
+    if (dynArcCache[k]) return dynArcCache[k];
+    const p1 = AP[a], p2 = AP[b];
+    if (!p1 || !p2) return null;
+    const toR = Math.PI / 180, toD = 180 / Math.PI;
+    const la1 = p1.lat * toR, lo1 = p1.lon * toR, la2 = p2.lat * toR, lo2 = p2.lon * toR;
+    const d = 2 * Math.asin(Math.sqrt(
+      Math.sin((la2 - la1) / 2) ** 2 + Math.cos(la1) * Math.cos(la2) * Math.sin((lo2 - lo1) / 2) ** 2
+    ));
+    const miles = Math.round(d * 3958.756);
+    const steps = Math.max(16, Math.min(72, Math.round(miles / 120)));
+    const pts = [];
+    for (let i = 0; i <= steps; i++) {
+      const f = i / steps;
+      if (d < 1e-6) { pts.push([p1.lon, p1.lat]); continue; }
+      const A = Math.sin((1 - f) * d) / Math.sin(d), B = Math.sin(f * d) / Math.sin(d);
+      const x = A * Math.cos(la1) * Math.cos(lo1) + B * Math.cos(la2) * Math.cos(lo2);
+      const y = A * Math.cos(la1) * Math.sin(lo1) + B * Math.cos(la2) * Math.sin(lo2);
+      const z = A * Math.sin(la1) + B * Math.sin(la2);
+      pts.push([Math.atan2(y, x) * toD, Math.atan2(z, Math.hypot(x, y)) * toD]);
+    }
+    const segs = [[]];
+    for (let i = 0; i < pts.length; i++) {
+      if (i > 0 && Math.abs(pts[i][0] - pts[i - 1][0]) > 180) segs.push([]);
+      segs[segs.length - 1].push(pts[i]);
+    }
+    return (dynArcCache[k] = { s: segs, m: miles });
+  }
+
+  // Approved 1-stop connections: date1|from1|to1>date2|from2|to2
+  const ITIN_PAIRS = new Set([
+    '2009-06-13|HKG|JFK>2009-06-13|JFK|PWM',
+    '2013-12-24|EWR|SEA>2013-12-24|SEA|OGG',
+    '2015-02-14|EWR|IAH>2015-02-15|IAH|CUN',
+    '2017-02-15|JFK|LAX>2017-02-15|LAX|MEL',
+    '2017-02-24|SYD|LAX>2017-02-24|LAX|JFK',
+    '2022-01-09|MSY|ATL>2022-01-09|ATL|EWR',
+    '2022-03-05|IAD|JFK>2022-03-05|JFK|DUB',
+    '2022-03-14|CPH|CDG>2022-03-14|CDG|IAD',
+    '2024-05-24|PHX|DEN>2024-05-24|DEN|IAD',
+    '2024-05-30|JFK|LHR>2024-05-31|LGW|BOD',
+    '2024-06-26|DUB|BOS>2024-06-26|BOS|LGA',
+    '2024-07-04|JFK|DFW>2024-07-04|DFW|PHX',
+    '2024-11-25|LGA|DFW>2024-11-25|DFW|PHX',
+    '2024-12-24|JFK|BOS>2024-12-24|BOS|PHX',
+    '2025-02-17|ORD|IAD>2025-02-17|IAD|LGA',
+    '2025-03-04|PHX|IAD>2025-03-04|IAD|LGA',
+    '2025-07-19|JFK|RDU>2025-07-19|RDU|FLL',
+    '2025-09-07|BNA|JFK>2025-09-07|JFK|PWM',
+    '2025-09-27|ACK|JFK>2025-09-27|JFK|PHX',
+    '2025-10-20|DUB|JFK>2025-10-20|JFK|DCA',
+    '2025-11-23|LGA|STL>2025-11-23|STL|PHX',
+    '2025-11-28|PHX|BOS>2025-11-28|BOS|LGA',
+    '2026-05-23|LGA|BOS>2026-05-23|BOS|SFO',
+    '2026-08-15|SCF|SMO>2026-08-15|LAX|EWR',
+    '2026-08-28|LGA|CLT>2026-08-28|CLT|MSP',
+    '2026-08-30|MSP|STL>2026-08-30|STL|LGA',
+    '2026-09-06|LGW|BOS>2026-09-06|BOS|JFK',
+    '2026-10-27|JFK|BOS>2026-10-27|BOS|CDG',
+    '2026-11-08|DCA|BOS>2026-11-08|BOS|JFK',
+    '2026-11-27|PHX|FLL>2026-11-28|FLL|BDL',
+    '2026-12-22|LGA|FLL>2026-12-22|FLL|PHX',
+    '2027-02-07|JFK|SFO>2027-02-07|SFO|OGG',
+  ]);
+
+  const segMiles = (f) => (getArc(f[6], f[7])?.m || 0);
+  const flightMiles = segMiles;
+
+  // Build normalized records for both Segments and Itineraries
+  const SEG_ITEMS = F.map((f) => ({
+    year: f[0],
+    ym: ymOfDate(f[4]),
+    date: f[4],
+    from: f[2],
+    to: f[3],
+    arcA: f[6],
+    arcB: f[7],
+    airline: f[1],
+    code: f[8],
+    eq: f[5] || '—',
+    miles: segMiles(f),
+    via: null,
+    legs: [f],
+  }));
+
+  const ITIN_ITEMS = [];
+  for (let i = 0; i < F.length; i++) {
+    const f1 = F[i], f2 = F[i + 1];
+    const pairKey = f2 ? `${f1[4]}|${f1[2]}|${f1[3]}>${f2[4]}|${f2[2]}|${f2[3]}` : '';
+    if (f2 && ITIN_PAIRS.has(pairKey)) {
+      const m1 = segMiles(f1), m2 = segMiles(f2);
+      const main = m2 > m1 ? f2 : f1;
+      const via = f1[3] === f2[2] ? f1[3] : `${f1[3]}/${f2[2]}`;
+      const a1 = f1[2] < f2[3] ? f1[2] : f2[3];
+      const a2 = f1[2] < f2[3] ? f2[3] : f1[2];
+      ITIN_ITEMS.push({
+        year: f1[0],
+        ym: ymOfDate(f1[4]),
+        date: f1[4],
+        from: f1[2],
+        to: f2[3],
+        arcA: a1,
+        arcB: a2,
+        airline: main[1],
+        code: main[8],
+        eq: main[5] || '—',
+        miles: m1 + m2,
+        via,
+        legs: [f1, f2],
+      });
+      i++;
+    } else {
+      ITIN_ITEMS.push(SEG_ITEMS[i]);
+    }
+  }
+
+  // Monthly timeline steps for flights
+  const yearsAll = [...new Set(F.map((f) => f[0]))].sort((a, b) => a - b);
+  const yMin = yearsAll[0], yMax = yearsAll[yearsAll.length - 1];
+  const minYM = ymOfDate(F[0][4]), maxYM = ymOfDate(F[F.length - 1][4]);
+  const F_STEPS = [];
+  for (let y = Math.floor(minYM / 100); y <= Math.floor(maxYM / 100); y++) {
+    const mStart = y === Math.floor(minYM / 100) ? (minYM % 100) : 1;
+    const mEnd = y === Math.floor(maxYM / 100) ? (maxYM % 100) : 12;
+    for (let m = mStart; m <= mEnd; m++) {
+      F_STEPS.push({ ym: y * 100 + m, y, label: `${MONTHS[m - 1]} ${y}` });
+    }
+  }
+
+  let fView = 'itineraries'; // 'itineraries' | 'segments'
+  let fYearMetric = 'count'; // 'count' | 'miles'
+  let fIdx = F_STEPS.length - 1, fTimer = null;
+  const fState = { air: '', apt: '', eq: '' };
+  let fMode = 'airline', fTopShown = 10;
+  let rtMode = 'airport', rtShown = 15;
+  let hubMode = 'a';
+  let perMode = 'airline';
+
+  const activeItems = () => (fView === 'itineraries' ? ITIN_ITEMS : SEG_ITEMS);
+  const unitLabel = (n, cap) => {
+    const w = fView === 'itineraries' ? (n === 1 ? 'itinerary' : 'itineraries') : (n === 1 ? 'segment' : 'segments');
+    return cap ? w[0].toUpperCase() + w.slice(1) : w;
+  };
 
   // Global airport/city popularity for consistent route orientation
   const popA = {}, popC = {};
@@ -445,20 +595,11 @@
     });
   });
 
-  const yearsAll = [...new Set(F.map((f) => f[0]))].sort((a, b) => a - b);
-  const yMin = yearsAll[0], yMax = yearsAll[yearsAll.length - 1];
-  const fState = { y1: yMin, y2: yMax, air: '', apt: '', eq: '' };
-  let fMode = 'airline', fTopShown = 10;
-  let rtMode = 'airport', rtShown = 15;
-  let hubMode = 'a';
-  let perMode = 'airline';
-
   flightMap = L.map('flight-map', { preferCanvas: true, minZoom: 2 }).setView([39.5, -96], 4);
   L.tileLayer(TILES, { attribution: ATTR }).addTo(flightMap);
   const routeLayer = L.layerGroup().addTo(flightMap);
   const airportLayer = L.layerGroup().addTo(flightMap);
 
-  // Legend inside flight map (top 5 major carriers)
   const LEGEND_MAJOR = [
     ['American', 'AAL'], ['JetBlue', 'JBU'], ['United', 'UAL'], ['Delta', 'DAL'], ['Southwest', 'SWA'],
   ];
@@ -466,11 +607,10 @@
     .filter(([, c]) => flightData.codeColors[c])
     .map(([name, c]) => `<div><i style="background:${flightData.codeColors[c]}"></i>${name}</div>`).join('');
 
+  $('f-slider').max = F_STEPS.length - 1;
+  $('f-slider').value = fIdx;
+
   // Populate filter dropdowns
-  const yOpts = [];
-  for (let y = yMin; y <= yMax; y++) yOpts.push(`<option value="${y}">${y}</option>`);
-  $('flt-y1').innerHTML = yOpts.join(''); $('flt-y1').value = yMin;
-  $('flt-y2').innerHTML = yOpts.join(''); $('flt-y2').value = yMax;
   $('flt-air').innerHTML = '<option value="">All airlines</option>' +
     Object.keys(AC).sort().map((a) => `<option value="${esc(a)}">${esc(a)}</option>`).join('');
   const METRO_GROUPS = {
@@ -493,23 +633,24 @@
   }
   if (HUBS.length) $('hub-card').style.display = 'block';
 
-  const matchesApt = (f) => {
+  const matchesApt = (item) => {
     if (!fState.apt) return true;
     const grp = METRO_GROUPS[fState.apt];
-    if (grp) return grp.codes.includes(f[2]) || grp.codes.includes(f[3]);
-    return f[2] === fState.apt || f[3] === fState.apt;
+    if (grp) return grp.codes.includes(item.from) || grp.codes.includes(item.to);
+    return item.from === fState.apt || item.to === fState.apt;
   };
-  const filteredFlights = () => F.filter((f) =>
-    f[0] >= fState.y1 && f[0] <= fState.y2 &&
-    (!fState.air || f[1] === fState.air) &&
-    matchesApt(f) &&
-    (!fState.eq || f[5] === fState.eq)
-  );
+  const filteredFlights = () => {
+    const cutYM = F_STEPS[fIdx].ym;
+    return activeItems().filter((it) =>
+      it.ym <= cutYM &&
+      (!fState.air || it.legs.some((l) => l[1] === fState.air)) &&
+      matchesApt(it) &&
+      (!fState.eq || it.legs.some((l) => l[5] === fState.eq))
+    );
+  };
 
   function setFlightFilter(patch) {
     Object.assign(fState, patch);
-    $('flt-y1').value = fState.y1;
-    $('flt-y2').value = fState.y2;
     $('flt-air').value = fState.air;
     $('flt-apt').value = fState.apt;
     $('flt-eq').value = fState.eq;
@@ -518,19 +659,20 @@
     renderFlights();
   }
 
-  // ---- Route history table HTML for map tooltip ----
   function routeHistoryTable(hist) {
-    const sorted = hist.slice().sort((a, b) => (a[4] < b[4] ? 1 : a[4] > b[4] ? -1 : 0));
+    const sorted = hist.slice().sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
     const shown = sorted.slice(0, MAX_TIP_ROWS);
-    let body = shown.map((f) =>
-      `<tr><td>${fmtDate(f[4])}</td><td>${esc(f[2])} &rarr; ${esc(f[3])}</td><td>${esc(f[1])}</td><td>${esc(f[5])}</td></tr>`
-    ).join('');
+    let body = shown.map((it) => {
+      const rt = it.via ? `${esc(it.from)} &rarr; ${esc(it.via)} &rarr; ${esc(it.to)}` : `${esc(it.from)} &rarr; ${esc(it.to)}`;
+      const carriers = [...new Set(it.legs.map((l) => l[1]))].join(' / ');
+      const eqs = [...new Set(it.legs.map((l) => l[5]).filter((e) => e && e !== '—'))].join(' / ') || '—';
+      return `<tr><td>${fmtDate(it.date)}</td><td>${rt}</td><td>${esc(carriers)}</td><td>${esc(eqs)}</td></tr>`;
+    }).join('');
     const extra = sorted.length - shown.length;
-    if (extra > 0) body += `<tr><td colspan="4" class="tip-more">+ ${extra} earlier flight${extra > 1 ? 's' : ''}</td></tr>`;
+    if (extra > 0) body += `<tr><td colspan="4" class="tip-more">+ ${extra} earlier ${unitLabel(extra)}</td></tr>`;
     return `<table class="tip-table"><tr><th>Date</th><th>Route</th><th>Carrier</th><th>Equipment</th></tr>${body}</table>`;
   }
 
-  // ---- Airport airline-share CSS donut popup ----
   function airportDonutHtml(code, airShares) {
     let entries = Object.entries(airShares).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
     if (entries.length > 6) {
@@ -555,33 +697,32 @@
            `<button class="popup-filter-btn" data-ap-filter="${esc(code)}">${isActive ? `Clear ${esc(code)} filter` : `Filter to ${esc(code)}`}</button>`;
   }
 
-  // ---- Flight map ----
   function drawFlightMap(FL) {
     routeLayer.clearLayers();
     airportLayer.clearLayers();
 
     const routes = {}, apStats = {};
-    FL.forEach((f) => {
-      const k = `${f[6]}|${f[7]}`;
-      const r = routes[k] || (routes[k] = { a1: f[6], a2: f[7], n: 0, lastDate: '', lastCode: f[8], hist: [] });
+    FL.forEach((it) => {
+      const k = `${it.arcA}|${it.arcB}`;
+      const r = routes[k] || (routes[k] = { a1: it.arcA, a2: it.arcB, n: 0, lastDate: '', lastCode: it.code, hist: [] });
       r.n++;
-      if (f[4] >= r.lastDate) { r.lastDate = f[4]; r.lastCode = f[8]; }
-      r.hist.push(f);
+      if (it.date >= r.lastDate) { r.lastDate = it.date; r.lastCode = it.code; }
+      r.hist.push(it);
 
-      [f[2], f[3]].forEach((code) => {
-        const s = apStats[code] || (apStats[code] = { n: 0, first: f[4], last: f[4], arr: {}, dep: {}, air: {}, eq: {} });
+      [it.from, it.to].forEach((code) => {
+        const s = apStats[code] || (apStats[code] = { n: 0, first: it.date, last: it.date, arr: {}, dep: {}, air: {}, eq: {} });
         s.n++;
-        if (f[4] < s.first) s.first = f[4];
-        if (f[4] > s.last) s.last = f[4];
-        s.air[f[1]] = (s.air[f[1]] || 0) + 1;
-        if (f[5] && f[5] !== '—') s.eq[f[5]] = (s.eq[f[5]] || 0) + 1;
+        if (it.date < s.first) s.first = it.date;
+        if (it.date > s.last) s.last = it.date;
+        s.air[it.airline] = (s.air[it.airline] || 0) + 1;
+        if (it.eq && it.eq !== '—') s.eq[it.eq] = (s.eq[it.eq] || 0) + 1;
       });
-      apStats[f[3]].arr[f[2]] = (apStats[f[3]].arr[f[2]] || 0) + 1;
-      apStats[f[2]].dep[f[3]] = (apStats[f[2]].dep[f[3]] || 0) + 1;
+      apStats[it.to].arr[it.from] = (apStats[it.to].arr[it.from] || 0) + 1;
+      apStats[it.from].dep[it.to] = (apStats[it.from].dep[it.to] || 0) + 1;
     });
 
     Object.values(routes).sort((a, b) => a.n - b.n).forEach((r) => {
-      const arc = ARCS[`${r.a1}|${r.a2}`];
+      const arc = getArc(r.a1, r.a2);
       if (!arc) return;
       const color = flightData.codeColors[r.lastCode] || flightData.defaultColor;
       const weight = Math.min(5.5, 1.8 + 0.5 * Math.log2(r.n));
@@ -593,7 +734,7 @@
       hit.bindTooltip(
         `<div class="tip-title">${esc(r.a1)} &ndash; ${esc(r.a2)}</div>` +
         `<div class="tip-sub">${esc(realCity(r.a1))} &ndash; ${esc(realCity(r.a2))}</div>` +
-        `<div class="tip-line"><b>Distance:</b> ${nf(arc.m)} miles &middot; <b>Times flown:</b> ${r.n}</div>` +
+        `<div class="tip-line"><b>Direct distance:</b> ${nf(arc.m)} miles &middot; <b>Times flown:</b> ${r.n}</div>` +
         routeHistoryTable(r.hist),
         { sticky: true }
       );
@@ -634,27 +775,30 @@
     });
   }
 
-  // ---- Flights by year chart + breakdown table ----
-  function yearKey(f) {
-    if (fMode === 'airline') return f[1];
-    if (fMode === 'city') return cityOf(f[2]);
-    return f[5] || '—';
+  function yearKey(it) {
+    if (fMode === 'airline') return it.airline;
+    if (fMode === 'city') return cityOf(it.from);
+    return it.eq || '—';
   }
 
   function drawFlightYear(FL) {
     const svg = $('ch-f-year'); clear(svg);
+    const curMaxY = F_STEPS[fIdx].y;
     const YEARS = [];
-    for (let y = fState.y1; y <= fState.y2; y++) YEARS.push(y);
+    for (let y = yMin; y <= curMaxY; y++) YEARS.push(y);
+    const isMiles = fYearMetric === 'miles';
 
-    const tot = {}, cell = {};
-    FL.forEach((f) => {
-      const k = yearKey(f);
-      tot[k] = (tot[k] || 0) + 1;
-      (cell[k] || (cell[k] = {}))[f[0]] = ((cell[k] || {})[f[0]] || 0) + 1;
+    const tot = {}, cnt = {}, cell = {};
+    FL.forEach((it) => {
+      const k = yearKey(it);
+      const v = isMiles ? it.miles : 1;
+      tot[k] = (tot[k] || 0) + v;
+      cnt[k] = (cnt[k] || 0) + 1;
+      (cell[k] || (cell[k] = {}))[it.year] = ((cell[k] || {})[it.year] || 0) + v;
     });
     const names = Object.keys(tot).sort((a, b) => tot[b] - tot[a] || (a < b ? -1 : 1));
-    const big = names.filter((n) => tot[n] > OTHER_MAX_YEAR);
-    const small = names.filter((n) => tot[n] <= OTHER_MAX_YEAR);
+    const big = names.filter((n) => cnt[n] > OTHER_MAX_YEAR);
+    const small = names.filter((n) => cnt[n] <= OTHER_MAX_YEAR);
     const series = big.map((n, i) => ({
       name: n,
       color: fMode === 'airline' ? (AC[n] || genColor(i)) : genColor(i),
@@ -664,12 +808,14 @@
       series.push({
         name: 'Other', color: '#a8a7a1', other: true,
         vals: YEARS.map((y) => small.reduce((a, n) => a + (cell[n][y] || 0), 0)),
-        members: (y) => small.filter((n) => cell[n][y]).map((n) => n + (cell[n][y] > 1 ? ` \u00d7${cell[n][y]}` : '')),
+        members: (y) => small.filter((n) => cell[n][y]).map((n) => (
+          isMiles ? `${n} (${nf(cell[n][y])} mi)` : n + (cell[n][y] > 1 ? ` ×${cell[n][y]}` : '')
+        )),
       });
     }
     $('lg-year').innerHTML = series.map((s) => `<span><i style="background:${s.color}"></i>${esc(s.name)}</span>`).join('');
 
-    const W = svg.parentNode.clientWidth || 960, H = 300, m = { l: 38, r: 12, t: 18, b: 28 };
+    const W = svg.parentNode.clientWidth || 960, H = 300, m = { l: isMiles ? 44 : 38, r: 12, t: 18, b: 28 };
     const iw = W - m.l - m.r, ih = H - m.t - m.b;
     svg.setAttribute('width', W); svg.setAttribute('height', H); svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
 
@@ -681,7 +827,7 @@
 
     for (let v = 0; v <= top; v += step) {
       el('line', { x1: m.l, x2: W - m.r, y1: Y(v), y2: Y(v), stroke: '#e8e7e2' }, svg);
-      el('text', { x: m.l - 8, y: Y(v) + 4, 'text-anchor': 'end' }, svg).textContent = v;
+      el('text', { x: m.l - 8, y: Y(v) + 4, 'text-anchor': 'end' }, svg).textContent = isMiles ? (v === 0 ? '0' : fmtCompact(v)) : v;
     }
     const every = band >= 32 ? 1 : (band >= 18 ? 2 : 4);
     YEARS.forEach((y, i) => {
@@ -696,56 +842,69 @@
         r.addEventListener('mousemove', (ev) => {
           const total = tots[i];
           const rows = series.filter((x) => x.vals[i] > 0).sort((a, b) => (a.other ? 1 : b.other ? -1 : b.vals[i] - a.vals[i]));
-          let h = `<div class="tip-title">${y} &mdash; ${nf(total)} flight${total === 1 ? '' : 's'}</div>`;
+          let h = `<div class="tip-title">${y} &mdash; ${nf(total)} ${isMiles ? 'mi' : unitLabel(total)}</div>`;
           rows.forEach((x) => {
             const mem = x.other ? x.members(y) : null;
-            h += tipRow(x.color, x.other ? `Other (${mem.length})` : x.name, x.vals[i], `(${Math.round(x.vals[i] / total * 100)}%)`, x.name === s.name);
+            const valStr = isMiles ? `${nf(x.vals[i])} mi` : nf(x.vals[i]);
+            h += tipRow(x.color, x.other ? `Other (${mem.length})` : x.name, valStr, `(${Math.round(x.vals[i] / total * 100)}%)`, x.name === s.name);
             if (x.other) h += `<div class="tip-note">${listNames(mem, MAX_OTHER_LIST)}</div>`;
           });
           showTip(h, ev);
         });
       });
-      if (band >= 26 && tots[i]) el('text', { x: X(i), y: Y(tots[i]) - 5, 'text-anchor': 'middle' }, svg).textContent = tots[i];
+      if (band >= 26 && tots[i]) el('text', { x: X(i), y: Y(tots[i]) - 5, 'text-anchor': 'middle' }, svg).textContent = isMiles ? fmtCompact(tots[i]) : tots[i];
     });
   }
 
   function topItems(FL) {
     const mapObj = {};
-    FL.forEach((f) => {
-      const k = yearKey(f);
-      const r = mapObj[k] || (mapObj[k] = { key: k, n: 0, mi: 0, first: f[4], last: f[4], air: {}, codes: {}, depCodes: {} });
+    FL.forEach((it) => {
+      const k = yearKey(it);
+      const r = mapObj[k] || (mapObj[k] = { key: k, n: 0, mi: 0, first: it.date, last: it.date, air: {}, codes: {}, depCodes: {} });
       r.n++;
-      r.mi += flightMiles(f);
-      if (f[4] < r.first) r.first = f[4];
-      if (f[4] > r.last) r.last = f[4];
-      r.air[f[1]] = (r.air[f[1]] || 0) + 1;
-      r.codes[f[2]] = (r.codes[f[2]] || 0) + 1;
-      r.codes[f[3]] = (r.codes[f[3]] || 0) + 1;
-      r.depCodes[f[2]] = 1;
+      r.mi += it.miles;
+      if (it.date < r.first) r.first = it.date;
+      if (it.date > r.last) r.last = it.date;
+      r.air[it.airline] = (r.air[it.airline] || 0) + 1;
+      r.codes[it.from] = (r.codes[it.from] || 0) + 1;
+      r.codes[it.to] = (r.codes[it.to] || 0) + 1;
+      r.depCodes[it.from] = 1;
     });
-    return Object.values(mapObj).sort((a, b) => b.n - a.n || (a.key < b.key ? -1 : 1));
+    return Object.values(mapObj).sort((a, b) => (
+      fYearMetric === 'miles'
+        ? (b.mi - a.mi || b.n - a.n || (a.key < b.key ? -1 : 1))
+        : (b.n - a.n || b.mi - a.mi || (a.key < b.key ? -1 : 1))
+    ));
   }
 
   function drawFlightTopTable(FL) {
-    const rows = topItems(FL), shown = rows.slice(0, fTopShown), maxN = rows[0]?.n || 1;
+    const rows = topItems(FL), shown = rows.slice(0, fTopShown);
+    const isMiles = fYearMetric === 'miles';
+    const maxV = isMiles ? (rows[0]?.mi || 1) : (rows[0]?.n || 1);
     if (!rows.length) {
-      $('f-top-table').innerHTML = '<tbody><tr><td class="empty">No flights match the current filters.</td></tr></tbody>';
+      $('f-top-table').innerHTML = `<tbody><tr><td class="empty">No ${unitLabel(2)} match the current filters.</td></tr></tbody>`;
       $('f-top-more').style.display = 'none';
       return;
     }
     const col1 = fMode === 'airline' ? 'Airline' : (fMode === 'city' ? 'Departure city' : 'Aircraft');
     const colExtra = fMode === 'airline' ? 'Top airport' : 'Top airline';
-    let h = `<thead><tr><th>#</th><th>${col1}</th><th>Flights</th><th class="num">Miles</th><th>First</th><th>Last</th><th>${colExtra}</th></tr></thead><tbody>`;
+    const colCnt = unitLabel(2, true);
+    let h = `<thead><tr><th>#</th><th>${col1}</th>` +
+            (isMiles ? `<th>Miles</th><th class="num">${colCnt}</th>` : `<th>${colCnt}</th><th class="num">Miles</th>`) +
+            `<th>First</th><th>Last</th><th>${colExtra}</th></tr></thead><tbody>`;
     shown.forEach((r, i) => {
       const color = fMode === 'airline' ? (AC[r.key] || genColor(i)) : genColor(i);
       const sub = fMode === 'city' ? `<div class="sub">${esc(Object.keys(r.depCodes).sort().join(', '))}</div>` : '';
       const extra = fMode === 'airline' ? topKey(r.codes) : topKey(r.air);
       const canClick = fMode === 'airline' || (fMode === 'aircraft' && r.key !== '—');
+      const barW = Math.max(3, Math.round((isMiles ? r.mi : r.n) / maxV * 80));
+      const metricCells = isMiles
+        ? `<td class="flights"><b>${nf(r.mi)}</b><span class="rt-bar" style="width:${barW}px"></span></td><td class="num">${nf(r.n)}</td>`
+        : `<td class="flights"><b>${r.n}</b><span class="rt-bar" style="width:${barW}px"></span></td><td class="num">${nf(r.mi)}</td>`;
       h += `<tr class="${canClick ? 'clickable' : ''}" data-top-key="${esc(r.key)}">` +
            `<td class="rk">${i + 1}</td>` +
            `<td><span class="dot" style="background:${color}"></span><b>${esc(r.key)}</b>${sub}</td>` +
-           `<td class="flights"><b>${r.n}</b><span class="rt-bar" style="width:${Math.max(3, Math.round(r.n / maxN * 80))}px"></span></td>` +
-           `<td class="num">${nf(r.mi)}</td>` +
+           metricCells +
            `<td>${fmtDate(r.first)}</td><td>${fmtDate(r.last)}</td>` +
            `<td>${esc(extra)}</td></tr>`;
     });
@@ -764,25 +923,24 @@
     $('f-top-more').textContent = left > 0 ? `Show ${Math.min(left, 10)} more (${left} left)` : 'Show fewer';
   }
 
-  // ---- Most flown routes table (full columns restored) ----
   function routePairs(FL) {
     const keyOf = rtMode === 'airport' ? (c) => c : cityOf;
     const pop = rtMode === 'airport' ? popA : popC;
     const mapObj = {};
-    FL.forEach((f) => {
-      const a = keyOf(f[2]), b = keyOf(f[3]);
+    FL.forEach((it) => {
+      const a = keyOf(it.from), b = keyOf(it.to);
       if (a === b) return;
       const first = (pop[a] > pop[b] || (pop[a] === pop[b] && a < b)) ? a : b;
       const second = first === a ? b : a;
-      const k = `${first}\u0001${second}`;
-      const r = mapObj[k] || (mapObj[k] = { a: first, b: second, n: 0, ab: 0, ba: 0, mi: flightMiles(f), first: f[4], last: f[4], air: {}, eq: {}, codes: {} });
+      const k = `${first}${second}`;
+      const r = mapObj[k] || (mapObj[k] = { a: first, b: second, n: 0, ab: 0, ba: 0, mi: getArc(it.from, it.to)?.m || 0, first: it.date, last: it.date, air: {}, eq: {}, codes: {} });
       r.n++;
       if (a === first) r.ab++; else r.ba++;
-      if (f[4] < r.first) r.first = f[4];
-      if (f[4] > r.last) r.last = f[4];
-      r.air[f[1]] = (r.air[f[1]] || 0) + 1;
-      if (f[5] && f[5] !== '—') r.eq[f[5]] = (r.eq[f[5]] || 0) + 1;
-      r.codes[f[2]] = 1; r.codes[f[3]] = 1;
+      if (it.date < r.first) r.first = it.date;
+      if (it.date > r.last) r.last = it.date;
+      r.air[it.airline] = (r.air[it.airline] || 0) + 1;
+      if (it.eq && it.eq !== '—') r.eq[it.eq] = (r.eq[it.eq] || 0) + 1;
+      r.codes[it.from] = 1; r.codes[it.to] = 1;
     });
     return Object.values(mapObj).sort((x, y) => y.n - x.n || ((x.a + x.b) < (y.a + y.b) ? -1 : 1));
   }
@@ -794,11 +952,12 @@
       $('rt-more').style.display = 'none';
       return;
     }
-    let h = '<thead><tr><th>#</th><th>Route</th><th>Flights</th><th class="num" title="first-to-second / second-to-first">Split</th>' +
+    const colCnt = unitLabel(2, true);
+    let h = `<thead><tr><th>#</th><th>Route</th><th>${colCnt}</th><th class="num" title="first-to-second / second-to-first">Split</th>` +
             '<th class="num">Distance</th><th>First</th><th>Last</th><th>Top airline</th><th>Top aircraft</th></tr></thead><tbody>';
     shown.forEach((r, i) => {
-      const sub = rtMode === 'airport' ? `${realCity(r.a)} \u2013 ${realCity(r.b)}` : Object.keys(r.codes).sort().join(', ');
-      const splitTip = `${r.a} \u2192 ${r.b}: ${r.ab} \u00b7 ${r.b} \u2192 ${r.a}: ${r.ba}`;
+      const sub = rtMode === 'airport' ? `${realCity(r.a)} – ${realCity(r.b)}` : Object.keys(r.codes).sort().join(', ');
+      const splitTip = `${r.a} → ${r.b}: ${r.ab} · ${r.b} → ${r.a}: ${r.ba}`;
       h += `<tr><td class="rk">${i + 1}</td>` +
            `<td><b>${esc(r.a)} &ndash; ${esc(r.b)}</b><div class="sub">${esc(sub)}</div></td>` +
            `<td class="flights"><b>${r.n}</b><span class="rt-bar" style="width:${Math.max(3, Math.round(r.n / maxN * 75))}px"></span></td>` +
@@ -813,7 +972,6 @@
     $('rt-more').textContent = left > 0 ? `Show ${Math.min(left, 15)} more (${left} left)` : 'Show fewer';
   }
 
-  // ---- Hub airport progress ----
   const HUB_GROUPS = [
     { k: 'L', label: 'Large hubs', color: '#0a2f6b' },
     { k: 'M', label: 'Medium hubs', color: '#2f7de1' },
@@ -824,16 +982,17 @@
 
   function drawHubs(FL) {
     if (!HUBS.length || !$('ch-hub')) return;
+    const curMaxY = F_STEPS[fIdx].y;
     const YEARS = [];
-    for (let y = fState.y1; y <= fState.y2; y++) YEARS.push(y);
+    for (let y = yMin; y <= curMaxY; y++) YEARS.push(y);
 
     const hubTot = {}, hubCum = {}, hubNew = YEARS.map(() => []), firstYear = {};
     HUB_GROUPS.forEach((g) => {
       hubTot[g.k] = { a: 0, e: 0 };
       hubCum[g.k] = YEARS.map(() => ({ a: 0, e: 0 }));
     });
-    FL.forEach((f) => {
-      [f[2], f[3]].forEach((c) => { if (!(c in firstYear) || f[0] < firstYear[c]) firstYear[c] = f[0]; });
+    FL.forEach((it) => {
+      [it.from, it.to].forEach((c) => { if (!(c in firstYear) || it.year < firstYear[c]) firstYear[c] = it.year; });
     });
     HUBS.forEach((h) => {
       const fy = firstYear[h.c];
@@ -922,21 +1081,20 @@
     });
   }
 
-  // ---- By period breakdown (Airlines | Airports | Aircraft) ----
   function drawByPeriod(FL) {
     const svg = $('ch-period'); clear(svg);
     if (!PER.length) return;
 
     const cnt = {};
-    FL.forEach((f) => {
-      const p = perIdx(f[0]);
+    FL.forEach((it) => {
+      const p = perIdx(it.year);
       if (p < 0) return;
       if (perMode === 'airport') {
-        [f[2], f[3]].forEach((code) => {
+        [it.from, it.to].forEach((code) => {
           (cnt[code] || (cnt[code] = PER.map(() => 0)))[p]++;
         });
       } else {
-        const k = perMode === 'airline' ? f[1] : (f[5] || '—');
+        const k = perMode === 'airline' ? it.airline : (it.eq || '—');
         (cnt[k] || (cnt[k] = PER.map(() => 0)))[p]++;
       }
     });
@@ -974,7 +1132,7 @@
       el('text', { x: m.l - 8, y: Y(v) + 4, 'text-anchor': 'end' }, svg).textContent = v;
     }
 
-    const unitWord = perMode === 'airport' ? 'visits' : 'flights';
+    const unitWord = perMode === 'airport' ? 'visits' : unitLabel(2);
     cats.forEach((c, i) => {
       let acc = 0;
       c.vals.forEach((v, p) => {
@@ -1028,9 +1186,21 @@
 
   function renderFlights() {
     const FL = filteredFlights();
-    const miles = FL.reduce((a, f) => a + flightMiles(f), 0);
-    $('flt-summary').textContent = `${nf(FL.length)} of ${nf(F.length)} flights · ${nf(miles)} mi`;
-    const dirty = fState.y1 !== yMin || fState.y2 !== yMax || fState.air || fState.apt || fState.eq;
+    const allN = activeItems().length;
+    const miles = FL.reduce((a, it) => a + it.miles, 0);
+    const apSet = new Set();
+    const airSet = new Set();
+    FL.forEach((it) => { apSet.add(it.from); apSet.add(it.to); airSet.add(it.airline); });
+
+    $('f-yr').textContent = F_STEPS[fIdx].label;
+    $('f-slider').value = fIdx;
+    $('f-count').textContent = `${nf(FL.length)} of ${nf(allN)} ${unitLabel(allN)}`;
+    $('f-sub').textContent = `${nf(miles)} mi · ${apSet.size} airports · ${airSet.size} airlines`;
+    $('flt-summary').textContent = `${nf(FL.length)} ${unitLabel(FL.length)} · ${nf(miles)} mi`;
+    $('f-ym-count').textContent = unitLabel(2, true);
+    $('f-year-title').textContent = fYearMetric === 'miles' ? 'Miles by year' : `${unitLabel(2, true)} by year`;
+
+    const dirty = fIdx !== F_STEPS.length - 1 || fState.air || fState.apt || fState.eq;
     $('flt-reset').style.display = dirty ? 'inline-block' : 'none';
 
     drawFlightMap(FL);
@@ -1041,13 +1211,47 @@
     drawByPeriod(FL);
   }
 
-  ['flt-y1', 'flt-y2', 'flt-air', 'flt-apt', 'flt-eq'].forEach((id) => $(id).addEventListener('change', () => {
-    let y1 = +$('flt-y1').value, y2 = +$('flt-y2').value;
-    if (y1 > y2) [y1, y2] = [y2, y1];
-    setFlightFilter({ y1, y2, air: $('flt-air').value, apt: $('flt-apt').value, eq: $('flt-eq').value });
+  // Timeline controls
+  $('f-slider').addEventListener('input', (e) => {
+    clearInterval(fTimer); fTimer = null; $('f-play').innerHTML = '&#9654;';
+    fIdx = +e.target.value;
+    renderFlights();
+  });
+  $('f-play').addEventListener('click', () => {
+    if (fTimer) { clearInterval(fTimer); fTimer = null; $('f-play').innerHTML = '&#9654;'; return; }
+    if (fIdx >= F_STEPS.length - 1) fIdx = 0;
+    $('f-play').innerHTML = '&#10074;&#10074;';
+    fTimer = setInterval(() => {
+      if (fIdx >= F_STEPS.length - 1) { clearInterval(fTimer); fTimer = null; $('f-play').innerHTML = '&#9654;'; return; }
+      fIdx++;
+      renderFlights();
+    }, 90);
+  });
+
+  // Mode toggle (Itineraries vs Segments)
+  document.querySelectorAll('#flt-view button').forEach((b) => b.addEventListener('click', () => {
+    fView = b.dataset.v;
+    fTopShown = 10; rtShown = 15;
+    document.querySelectorAll('#flt-view button').forEach((x) => x.classList.toggle('on', x === b));
+    renderFlights();
+  }));
+
+  // First chart metric toggle (Count vs Miles)
+  document.querySelectorAll('#f-ymetric button').forEach((b) => b.addEventListener('click', () => {
+    fYearMetric = b.dataset.ym;
+    fTopShown = 10;
+    document.querySelectorAll('#f-ymetric button').forEach((x) => x.classList.toggle('on', x === b));
+    $('f-year-title').textContent = fYearMetric === 'miles' ? 'Miles by year' : `${unitLabel(2, true)} by year`;
+    const FL = filteredFlights(); drawFlightYear(FL); drawFlightTopTable(FL);
+  }));
+
+  ['flt-air', 'flt-apt', 'flt-eq'].forEach((id) => $(id).addEventListener('change', () => {
+    setFlightFilter({ air: $('flt-air').value, apt: $('flt-apt').value, eq: $('flt-eq').value });
   }));
   $('flt-reset').addEventListener('click', () => {
-    setFlightFilter({ y1: yMin, y2: yMax, air: '', apt: '', eq: '' });
+    clearInterval(fTimer); fTimer = null; $('f-play').innerHTML = '&#9654;';
+    fIdx = F_STEPS.length - 1;
+    setFlightFilter({ air: '', apt: '', eq: '' });
   });
   document.querySelectorAll('#f-mode button').forEach((b) => b.addEventListener('click', () => {
     fMode = b.dataset.m; fTopShown = 10;
@@ -1067,7 +1271,7 @@
   $('rt-more').addEventListener('click', () => {
     const FL = filteredFlights(), total = routePairs(FL).length;
     rtShown = rtShown >= total ? 15 : rtShown + 15;
-    drawRoutesTable(FL);
+    drawRoutesTable(filteredFlights());
   });
   document.querySelectorAll('#hub-mode button').forEach((b) => b.addEventListener('click', () => {
     hubMode = b.dataset.m;
