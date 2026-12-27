@@ -653,7 +653,7 @@
   let fLastLaunchedItem = null;
   let fLastChartsWall = 0;
 
-  const fState = { air: '', apt: '', eq: '', mon: '', sp: '' };
+  const fState = { air: '', apt: '', eq: '', cls: '', mfr: '', mon: '', sp: '' };
   let fMode = 'airline', fTopShown = 10;
   let rtMode = 'airport', rtShown = 15;
   let hubMode = 'a';
@@ -751,12 +751,28 @@
     'January February March April May June July August September October November December'.split(' ')
       .map((m, i) => `<option value="${i + 1}">${m}</option>`).join('');
 
+  // Aircraft type and maker, derived from the equipment name
+  const classOf = (eq) => {
+    if (!eq || eq === '—') return '';
+    if (/ATR|Dash|Saab/.test(eq)) return 'Turboprop';
+    if (/CRJ|ERJ|Embraer/.test(eq)) return 'Regional jet';
+    if (/A3[345]0|A380|747|767|777|787/.test(eq)) return 'Widebody';
+    return 'Narrowbody';
+  };
+  const makerOf = (eq) => (!eq || eq === '—' ? '' : eq.split(' ')[0]);
+  const options = (all, values) => `<option value="">${all}</option>` + values.map((v) => `<option>${esc(v)}</option>`).join('');
+  $('flt-cls').innerHTML = options('All types', ['Turboprop', 'Regional jet', 'Narrowbody', 'Widebody']);
+  $('flt-mfr').innerHTML = options('All makers', [...new Set(F.map((l) => makerOf(l[5])).filter(Boolean))].sort());
+  // All aircraft filters must match the same flight
+  const matchesPlane = (l) => (!fState.eq || l[5] === fState.eq) &&
+    (!fState.cls || classOf(l[5]) === fState.cls) && (!fState.mfr || makerOf(l[5]) === fState.mfr);
+
   const filteredFlightsAllTime = () => activeItems().filter((it) =>
     (!fState.mon || Number(it.date.slice(5, 7)) === Number(fState.mon)) &&
     (!fState.sp || it.legs.some((l) => special[fState.sp].has(legKey(l)))) &&
     (!fState.air || it.legs.some((l) => l[1] === fState.air)) &&
     matchesApt(it) &&
-    (!fState.eq || it.legs.some((l) => l[5] === fState.eq))
+    it.legs.some(matchesPlane)
   );
   const filteredFlights = () => {
     const base = filteredFlightsAllTime();
@@ -786,6 +802,8 @@
     $('flt-apt').value = fState.apt;
     $('flt-eq').value = fState.eq;
     $('flt-mon').value = fState.mon;
+    $('flt-cls').value = fState.cls;
+    $('flt-mfr').value = fState.mfr;
     $('flt-sp').value = fState.sp;
     $('f-25').hidden = fState.sp !== '25';
     fTopShown = 10;
@@ -1334,7 +1352,7 @@
     $('f-ym-count').textContent = unitLabel(2, true);
     $('f-year-title').textContent = fYearMetric === 'miles' ? 'Miles by year' : `${unitLabel(2, true)} by year`;
 
-    const dirty = fSimMs < F_END_MS - 1 || fState.air || fState.apt || fState.eq || fState.mon || fState.sp;
+    const dirty = fSimMs < F_END_MS - 1 || fState.air || fState.apt || fState.eq || fState.cls || fState.mfr || fState.mon || fState.sp;
     $('flt-reset').style.display = dirty ? 'inline-block' : 'none';
   }
 
@@ -1518,13 +1536,13 @@
     const FL = filteredFlights(); drawFlightYear(FL); drawFlightTopTable(FL);
   }));
 
-  ['flt-air', 'flt-apt', 'flt-eq', 'flt-mon', 'flt-sp'].forEach((id) => $(id).addEventListener('change', () => {
-    setFlightFilter({ air: $('flt-air').value, apt: $('flt-apt').value, eq: $('flt-eq').value, mon: $('flt-mon').value, sp: $('flt-sp').value });
+  ['flt-air', 'flt-apt', 'flt-eq', 'flt-cls', 'flt-mfr', 'flt-mon', 'flt-sp'].forEach((id) => $(id).addEventListener('change', () => {
+    setFlightFilter({ air: $('flt-air').value, apt: $('flt-apt').value, eq: $('flt-eq').value, cls: $('flt-cls').value, mfr: $('flt-mfr').value, mon: $('flt-mon').value, sp: $('flt-sp').value });
   }));
   $('flt-reset').addEventListener('click', () => {
     stopFlightPlay();
     fSimMs = F_END_MS;
-    setFlightFilter({ air: '', apt: '', eq: '', mon: '', sp: '' });
+    setFlightFilter({ air: '', apt: '', eq: '', cls: '', mfr: '', mon: '', sp: '' });
   });
   document.querySelectorAll('#f-mode button').forEach((b) => b.addEventListener('click', () => {
     fMode = b.dataset.m; fTopShown = 10;
