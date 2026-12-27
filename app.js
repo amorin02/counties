@@ -427,6 +427,13 @@
   const F = flightData.flights.slice().sort((a, b) => (a[4] < b[4] ? -1 : a[4] > b[4] ? 1 : 0));
   const ARCS = flightData.arcs;
   const AP = flightData.airports;
+
+  // Put the flight map's seam at 60°E, which no route crosses, so every arc is one continuous line
+  const MAP_SEAM = 60;
+  const wrapLon = (lon) => (lon > MAP_SEAM ? lon - 360 : lon);
+  const joinArc = (segs) => [segs.flat().map(([lon, lat]) => [wrapLon(lon), lat])];
+  Object.values(AP).forEach((a) => { a.lon = wrapLon(a.lon); });
+  Object.values(ARCS).forEach((a) => { a.s = joinArc(a.s); });
   const AC = flightData.airlineColors;
   const PER = flightData.periods || [];
   const HUBS = flightData.hubs || [];
@@ -465,12 +472,7 @@
       const z = A * Math.sin(la1) + B * Math.sin(la2);
       pts.push([Math.atan2(y, x) * toD, Math.atan2(z, Math.hypot(x, y)) * toD]);
     }
-    const segs = [[]];
-    for (let i = 0; i < pts.length; i++) {
-      if (i > 0 && Math.abs(pts[i][0] - pts[i - 1][0]) > 180) segs.push([]);
-      segs[segs.length - 1].push(pts[i]);
-    }
-    return (dynArcCache[k] = { s: segs, m: miles });
+    return (dynArcCache[k] = { s: joinArc([pts]), m: miles });
   }
 
   // Orient an arc's [lat, lon] segments strictly from `fromCode` -> `toCode`
@@ -638,7 +640,6 @@
     return base;
   };
   const minMax = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-  const sameFlightArea = (a, b) => a === b || cityOf(a) === cityOf(b);
 
   let fView = 'segments'; // 'segments' (default) | 'itineraries'
   let fYearMetric = 'count'; // 'count' | 'miles'
@@ -1321,7 +1322,7 @@
     }
   }
 
-  // Check whether `it` must wait for any in-flight pulse (connecting leg, same-day/next-day chain, or return trip)
+  // Each flight waits for the previous one to land before departing
   function isFlightBlocked(it, wallNow) {
     return fPulses.some((p) => wallNow < p.startWall + p.travelMs + F_CONN_GAP_MS);
   }
@@ -2077,8 +2078,8 @@
   }
 
 
-  // NY–DC corridor tab lives in js/nydc.js
-  import('./js/nydc.js')
+  // NY–DC corridor tab lives in nydc.js
+  import('./nydc.js')
     .then(({ initNydc }) => initNydc({ $, esc, fmtDate, TILES, ATTR }))
     .then((render) => { renderNydc = render; })
     .catch((err) => console.error('NY-DC tab failed to load', err));
