@@ -2090,4 +2090,12 @@
     clearTimeout(rt);
     rt = setTimeout(() => { drawSummaryYear(); drawCountyTime(); drawCountyStates(); renderFlights(); }, 150);
   });
+
+  // Year in Review first, so links can restore its year
+  import('./review.js')
+    .then(({ initReview }) => initReview({ $, esc, nf, counties: C_MAP, geom: geomData.geo, states: statesGeom,
+      flights: flightData.flights, arcs: flightData.arcs, updated: dateData.updated }))
+    .catch((err) => console.error('Year in review failed to load', err))
+    .then(() => import('./links.js'))
+    .then(({ initLinks }) => initLinks());
 })();
