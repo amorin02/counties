@@ -434,7 +434,10 @@
   const cityOf = (code) => (AP[code] ? AP[code].l : code);
   const realCity = (code) => (AP[code] ? AP[code].c : code);
   const perIdx = (y) => PER.findIndex((p) => y >= p.lo && y <= p.hi);
-  const ymOfDate = (iso) => Number(iso.slice(0, 4)) * 100 + Number(iso.slice(5, 7));
+  const parseDateUTC = (iso) => {
+    const [y, m, d] = iso.split('-').map(Number);
+    return Date.UTC(y, m - 1, d);
+  };
 
   // Client-side great-circle arc + haversine distance for itinerary O&D pairs not in ARCS
   const dynArcCache = {};
@@ -468,6 +471,64 @@
       segs[segs.length - 1].push(pts[i]);
     }
     return (dynArcCache[k] = { s: segs, m: miles });
+  }
+
+  // Orient an arc's [lat, lon] segments strictly from `fromCode` -> `toCode`
+  const orientedArcCache = {};
+  function orientedArcLatLngs(fromCode, toCode) {
+    const ck = `${fromCode}>${toCode}`;
+    if (orientedArcCache[ck]) return orientedArcCache[ck];
+    const arc = getArc(fromCode, toCode);
+    if (!arc || !arc.s || !arc.s.length) return null;
+    let segs = arc.s.map((seg) => seg.map(([lon, lat]) => [lat, lon]));
+    const pFrom = AP[fromCode], pTo = AP[toCode];
+    if (pFrom && pTo && segs[0].length) {
+      const s0 = segs[0][0];
+      const dFrom = (s0[0] - pFrom.lat) ** 2 + (s0[1] - pFrom.lon) ** 2;
+      const dTo = (s0[0] - pTo.lat) ** 2 + (s0[1] - pTo.lon) ** 2;
+      if (dTo < dFrom) {
+        segs = segs.slice().reverse().map((seg) => seg.slice().reverse());
+      }
+    }
+    return (orientedArcCache[ck] = segs);
+  }
+
+  // Smoothly slice a multi-segment polyline (handles antimeridian splits)
+  function sliceMultiSeg(segs, frac) {
+    if (!segs || !segs.length || frac <= 0) return { segs: [], head: null };
+    if (frac >= 1) {
+      const lastSeg = segs[segs.length - 1];
+      return { segs, head: lastSeg[lastSeg.length - 1] };
+    }
+    let totalSteps = 0;
+    segs.forEach((s) => { totalSteps += Math.max(0, s.length - 1); });
+    if (totalSteps <= 0) return { segs, head: segs[0][0] || null };
+    let target = frac * totalSteps;
+    const out = [];
+    let head = segs[0][0];
+    for (let si = 0; si < segs.length; si++) {
+      const s = segs[si];
+      const steps = Math.max(0, s.length - 1);
+      if (target >= steps) {
+        out.push(s);
+        head = s[s.length - 1];
+        target -= steps;
+        if (target <= 1e-9) break;
+      } else {
+        const idx = Math.floor(target), rem = target - idx;
+        const part = s.slice(0, idx + 1);
+        if (idx < s.length - 1 && rem > 0) {
+          const a = s[idx], b = s[idx + 1];
+          head = [a[0] + (b[0] - a[0]) * rem, a[1] + (b[1] - a[1]) * rem];
+          part.push(head);
+        } else {
+          head = part[part.length - 1];
+        }
+        out.push(part);
+        break;
+      }
+    }
+    return { segs: out, head };
   }
 
   // Approved 1-stop connections: date1|from1|to1>date2|from2|to2
@@ -510,9 +571,10 @@
   const flightMiles = segMiles;
 
   // Build normalized records for both Segments and Itineraries
-  const SEG_ITEMS = F.map((f) => ({
+  const SEG_ITEMS = F.map((f, idx) => ({
+    id: `s-${idx}`,
     year: f[0],
-    ym: ymOfDate(f[4]),
+    ms: parseDateUTC(f[4]),
     date: f[4],
     from: f[2],
     to: f[3],
@@ -537,8 +599,9 @@
       const a1 = f1[2] < f2[3] ? f1[2] : f2[3];
       const a2 = f1[2] < f2[3] ? f2[3] : f1[2];
       ITIN_ITEMS.push({
+        id: `i-${ITIN_ITEMS.length}`,
         year: f1[0],
-        ym: ymOfDate(f1[4]),
+        ms: parseDateUTC(f1[4]),
         date: f1[4],
         from: f1[2],
         to: f2[3],
@@ -553,26 +616,35 @@
       });
       i++;
     } else {
-      ITIN_ITEMS.push(SEG_ITEMS[i]);
+      ITIN_ITEMS.push({ ...SEG_ITEMS[i], id: `i-${ITIN_ITEMS.length}` });
     }
   }
 
-  // Monthly timeline steps for flights
+  // Timeline bounds & variable-speed pacing
   const yearsAll = [...new Set(F.map((f) => f[0]))].sort((a, b) => a - b);
   const yMin = yearsAll[0], yMax = yearsAll[yearsAll.length - 1];
-  const minYM = ymOfDate(F[0][4]), maxYM = ymOfDate(F[F.length - 1][4]);
-  const F_STEPS = [];
-  for (let y = Math.floor(minYM / 100); y <= Math.floor(maxYM / 100); y++) {
-    const mStart = y === Math.floor(minYM / 100) ? (minYM % 100) : 1;
-    const mEnd = y === Math.floor(maxYM / 100) ? (maxYM % 100) : 12;
-    for (let m = mStart; m <= mEnd; m++) {
-      F_STEPS.push({ ym: y * 100 + m, y, label: `${MONTHS[m - 1]} ${y}` });
-    }
-  }
+  const F_MS_PER_DAY = 86400000;
+  const F_START_MS = parseDateUTC(F[0][4]);
+  const F_END_MS = parseDateUTC(F[F.length - 1][4]);
+  const F_TOTAL_MS = Math.max(1, F_END_MS - F_START_MS);
+  const F_SPLIT_2016 = Date.UTC(2016, 0, 1);
+  const F_SPLIT_2024 = Date.UTC(2024, 0, 1);
+  const F_FADE_MS = 550;
+  const F_CONN_GAP_MS = 75;
+  const fTravelMs = (miles) => Math.max(520, Math.min(1250, 480 + Math.sqrt(miles || 500) * 8.5));
 
-  let fView = 'itineraries'; // 'itineraries' | 'segments'
+  let fView = 'segments'; // 'segments' (default) | 'itineraries'
   let fYearMetric = 'count'; // 'count' | 'miles'
-  let fIdx = F_STEPS.length - 1, fTimer = null;
+  let fSimMs = F_END_MS;
+  let fPlaying = false;
+  let fLastFrame = null;
+  let fLaunchIdx = -1;
+  let fPulses = [];
+  let fArrivedIds = null; // non-null only while actively animating
+  let fLastArrWall = 0;
+  let fLastLaunchedItem = null;
+  let fLastChartsWall = 0;
+
   const fState = { air: '', apt: '', eq: '' };
   let fMode = 'airline', fTopShown = 10;
   let rtMode = 'airport', rtShown = 15;
@@ -597,8 +669,19 @@
 
   flightMap = L.map('flight-map', { preferCanvas: true, minZoom: 2 }).setView([39.5, -96], 4);
   L.tileLayer(TILES, { attribution: ATTR }).addTo(flightMap);
+
+  // Dedicated high-z panes for animated flight pulses & leading dots
+  const fPulsePane = flightMap.createPane('fPulsePane');
+  fPulsePane.style.zIndex = '640';
+  fPulsePane.style.pointerEvents = 'none';
+  const fDotPane = flightMap.createPane('fDotPane');
+  fDotPane.style.zIndex = '660';
+  fDotPane.style.pointerEvents = 'none';
+
   const routeLayer = L.layerGroup().addTo(flightMap);
   const airportLayer = L.layerGroup().addTo(flightMap);
+  const fPulseLayer = L.layerGroup().addTo(flightMap);
+  const fDotLayer = L.layerGroup().addTo(flightMap);
 
   const LEGEND_MAJOR = [
     ['American', 'AAL'], ['JetBlue', 'JBU'], ['United', 'UAL'], ['Delta', 'DAL'], ['Southwest', 'SWA'],
@@ -606,9 +689,6 @@
   $('f-map-legend').innerHTML = '<b>Carriers</b>' + LEGEND_MAJOR
     .filter(([, c]) => flightData.codeColors[c])
     .map(([name, c]) => `<div><i style="background:${flightData.codeColors[c]}"></i>${name}</div>`).join('');
-
-  $('f-slider').max = F_STEPS.length - 1;
-  $('f-slider').value = fIdx;
 
   // Populate filter dropdowns
   $('flt-air').innerHTML = '<option value="">All airlines</option>' +
@@ -639,17 +719,34 @@
     if (grp) return grp.codes.includes(item.from) || grp.codes.includes(item.to);
     return item.from === fState.apt || item.to === fState.apt;
   };
+  const filteredFlightsAllTime = () => activeItems().filter((it) =>
+    (!fState.air || it.legs.some((l) => l[1] === fState.air)) &&
+    matchesApt(it) &&
+    (!fState.eq || it.legs.some((l) => l[5] === fState.eq))
+  );
   const filteredFlights = () => {
-    const cutYM = F_STEPS[fIdx].ym;
-    return activeItems().filter((it) =>
-      it.ym <= cutYM &&
-      (!fState.air || it.legs.some((l) => l[1] === fState.air)) &&
-      matchesApt(it) &&
-      (!fState.eq || it.legs.some((l) => l[5] === fState.eq))
-    );
+    const base = filteredFlightsAllTime();
+    if (fArrivedIds !== null) return base.filter((it) => fArrivedIds.has(it.id));
+    return base.filter((it) => it.ms <= fSimMs);
   };
 
+  function clearFlightPulses() {
+    fPulseLayer.clearLayers();
+    fDotLayer.clearLayers();
+    fPulses = [];
+    fLastArrWall = 0;
+    fLastLaunchedItem = null;
+  }
+
+  function stopFlightPlay() {
+    fPlaying = false;
+    fArrivedIds = null;
+    clearFlightPulses();
+    $('f-play').innerHTML = '&#9654;';
+  }
+
   function setFlightFilter(patch) {
+    stopFlightPlay();
     Object.assign(fState, patch);
     $('flt-air').value = fState.air;
     $('flt-apt').value = fState.apt;
@@ -727,10 +824,10 @@
       const color = flightData.codeColors[r.lastCode] || flightData.defaultColor;
       const weight = Math.min(5.5, 1.8 + 0.5 * Math.log2(r.n));
       const latlngs = arc.s.map((seg) => seg.map(([lon, lat]) => [lat, lon]));
-      const vis = L.polyline(latlngs, { color, weight, opacity: 0.8, interactive: false }).addTo(routeLayer);
+      const vis = L.polyline(latlngs, { color, weight, opacity: 0.78, interactive: false }).addTo(routeLayer);
       const hit = L.polyline(latlngs, { color, weight: Math.max(16, weight + 12), opacity: 0, interactive: true }).addTo(routeLayer);
       hit.on('mouseover', () => { vis.setStyle({ weight: weight + 2.5, opacity: 1 }); vis.bringToFront(); airportLayer.eachLayer((m) => m.bringToFront()); });
-      hit.on('mouseout', () => vis.setStyle({ weight, opacity: 0.8 }));
+      hit.on('mouseout', () => vis.setStyle({ weight, opacity: 0.78 }));
       hit.bindTooltip(
         `<div class="tip-title">${esc(r.a1)} &ndash; ${esc(r.a2)}</div>` +
         `<div class="tip-sub">${esc(realCity(r.a1))} &ndash; ${esc(realCity(r.a2))}</div>` +
@@ -783,7 +880,7 @@
 
   function drawFlightYear(FL) {
     const svg = $('ch-f-year'); clear(svg);
-    const curMaxY = F_STEPS[fIdx].y;
+    const curMaxY = new Date(fSimMs).getUTCFullYear();
     const YEARS = [];
     for (let y = yMin; y <= curMaxY; y++) YEARS.push(y);
     const isMiles = fYearMetric === 'miles';
@@ -932,7 +1029,7 @@
       if (a === b) return;
       const first = (pop[a] > pop[b] || (pop[a] === pop[b] && a < b)) ? a : b;
       const second = first === a ? b : a;
-      const k = `${first}${second}`;
+      const k = `${first} ${second}`;
       const r = mapObj[k] || (mapObj[k] = { a: first, b: second, n: 0, ab: 0, ba: 0, mi: getArc(it.from, it.to)?.m || 0, first: it.date, last: it.date, air: {}, eq: {}, codes: {} });
       r.n++;
       if (a === first) r.ab++; else r.ba++;
@@ -982,7 +1079,7 @@
 
   function drawHubs(FL) {
     if (!HUBS.length || !$('ch-hub')) return;
-    const curMaxY = F_STEPS[fIdx].y;
+    const curMaxY = new Date(fSimMs).getUTCFullYear();
     const YEARS = [];
     for (let y = yMin; y <= curMaxY; y++) YEARS.push(y);
 
@@ -1184,52 +1281,185 @@
     });
   }
 
-  function renderFlights() {
-    const FL = filteredFlights();
-    const allN = activeItems().length;
+  function updateFlightTimelineUI(FL) {
+    const d = new Date(fSimMs);
+    const allN = filteredFlightsAllTime().length;
     const miles = FL.reduce((a, it) => a + it.miles, 0);
     const apSet = new Set();
     const airSet = new Set();
     FL.forEach((it) => { apSet.add(it.from); apSet.add(it.to); airSet.add(it.airline); });
 
-    $('f-yr').textContent = F_STEPS[fIdx].label;
-    $('f-slider').value = fIdx;
+    $('f-yr').textContent = `${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+    $('f-slider').value = Math.max(0, Math.min(1, (fSimMs - F_START_MS) / F_TOTAL_MS));
     $('f-count').textContent = `${nf(FL.length)} of ${nf(allN)} ${unitLabel(allN)}`;
     $('f-sub').textContent = `${nf(miles)} mi · ${apSet.size} airports · ${airSet.size} airlines`;
     $('flt-summary').textContent = `${nf(FL.length)} ${unitLabel(FL.length)} · ${nf(miles)} mi`;
     $('f-ym-count').textContent = unitLabel(2, true);
     $('f-year-title').textContent = fYearMetric === 'miles' ? 'Miles by year' : `${unitLabel(2, true)} by year`;
 
-    const dirty = fIdx !== F_STEPS.length - 1 || fState.air || fState.apt || fState.eq;
+    const dirty = fSimMs < F_END_MS - 1 || fState.air || fState.apt || fState.eq;
     $('flt-reset').style.display = dirty ? 'inline-block' : 'none';
-
-    drawFlightMap(FL);
-    drawFlightYear(FL);
-    drawFlightTopTable(FL);
-    drawRoutesTable(FL);
-    drawHubs(FL);
-    drawByPeriod(FL);
   }
+
+  function renderFlights(skipCharts) {
+    const FL = filteredFlights();
+    updateFlightTimelineUI(FL);
+    drawFlightMap(FL);
+    if (!skipCharts) {
+      drawFlightYear(FL);
+      drawFlightTopTable(FL);
+      drawRoutesTable(FL);
+      drawHubs(FL);
+      drawByPeriod(FL);
+    }
+  }
+
+  // Launch an animated path pulse + moving dot for a flight/itinerary
+  function launchFlightItem(it, wallNow) {
+    const color = flightData.codeColors[it.code] || AC[it.airline] || flightData.defaultColor;
+    // Ensure connecting / same-day / overnight flights wait until the prior dot arrives
+    let startWall = wallNow;
+    if (fLastLaunchedItem && fLastArrWall > wallNow) {
+      const dtDays = (it.ms - fLastLaunchedItem.ms) / F_MS_PER_DAY;
+      const pairKey = `${fLastLaunchedItem.date}|${fLastLaunchedItem.from}|${fLastLaunchedItem.to}>${it.date}|${it.from}|${it.to}`;
+      const isChain = ITIN_PAIRS.has(pairKey) || dtDays <= 1.01;
+      if (isChain) startWall = Math.max(wallNow, fLastArrWall + F_CONN_GAP_MS);
+    }
+
+    const segs = orientedArcLatLngs(it.from, it.to);
+    if (!segs || !segs.length) {
+      if (fArrivedIds) fArrivedIds.add(it.id);
+      return;
+    }
+    const travelMs = fTravelMs(it.miles);
+    const line = L.polyline([], {
+      pane: 'fPulsePane', color, weight: 3.2, opacity: 0.92, lineCap: 'round', interactive: false,
+    }).addTo(fPulseLayer);
+    const dot = L.circleMarker(segs[0][0], {
+      pane: 'fDotPane', radius: 4, color: '#0f172a', weight: 1.2,
+      fillColor: color, fillOpacity: 1, opacity: 0, interactive: false,
+    }).addTo(fDotLayer);
+
+    fPulses.push({
+      item: it, segs, startWall, travelMs, fadeMs: F_FADE_MS,
+      line, dot, arrived: false,
+    });
+    fLastArrWall = startWall + travelMs;
+    fLastLaunchedItem = it;
+  }
+
+  function flightTick(wallNow) {
+    if (fLastFrame === null) fLastFrame = wallNow;
+    const dt = Math.min(0.05, (wallNow - fLastFrame) / 1000);
+    fLastFrame = wallNow;
+
+    if (fPlaying || fPulses.length) {
+      const list = filteredFlightsAllTime();
+
+      if (fPlaying) {
+        // Fast early years, moderate slowdown in 2016, slower in 2024+
+        const rate = fSimMs < F_SPLIT_2016 ? 950 : (fSimMs < F_SPLIT_2024 ? 320 : 105);
+        fSimMs = Math.min(F_END_MS, fSimMs + dt * rate * F_MS_PER_DAY);
+
+        while (fLaunchIdx + 1 < list.length && list[fLaunchIdx + 1].ms <= fSimMs) {
+          fLaunchIdx++;
+          launchFlightItem(list[fLaunchIdx], wallNow);
+        }
+
+        const d = new Date(fSimMs);
+        $('f-yr').textContent = `${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+        $('f-slider').value = Math.max(0, Math.min(1, (fSimMs - F_START_MS) / F_TOTAL_MS));
+
+        if (fSimMs >= F_END_MS && fLaunchIdx >= list.length - 1 && !fPulses.length) {
+          fPlaying = false;
+          fArrivedIds = null;
+          $('f-play').innerHTML = '&#9654;';
+          renderFlights(false);
+        }
+      }
+
+      let newlyArrived = false;
+      fPulses = fPulses.filter((p) => {
+        const e = wallNow - p.startWall;
+        if (e < 0) return true;
+        if (e < p.travelMs) {
+          const t = e / p.travelMs;
+          const ease = t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
+          const sl = sliceMultiSeg(p.segs, ease);
+          p.line.setLatLngs(sl.segs);
+          if (sl.head) {
+            p.dot.setLatLng(sl.head);
+            p.dot.setStyle({ opacity: 1, fillOpacity: 1 });
+          }
+          return true;
+        }
+        if (!p.arrived) {
+          p.arrived = true;
+          if (fArrivedIds) fArrivedIds.add(p.item.id);
+          newlyArrived = true;
+        }
+        if (e - p.travelMs < p.fadeMs) {
+          p.line.setLatLngs(p.segs);
+          p.line.setStyle({ opacity: (1 - (e - p.travelMs) / p.fadeMs) * 0.92 });
+          p.dot.setStyle({ opacity: 0, fillOpacity: 0 });
+          return true;
+        }
+        fPulseLayer.removeLayer(p.line);
+        fDotLayer.removeLayer(p.dot);
+        return false;
+      });
+
+      if (newlyArrived) {
+        const doCharts = wallNow - fLastChartsWall > 260;
+        if (doCharts) fLastChartsWall = wallNow;
+        renderFlights(!doCharts);
+      }
+
+      if (fPlaying && fSimMs >= F_END_MS && !fPulses.length) {
+        fPlaying = false;
+        fArrivedIds = null;
+        $('f-play').innerHTML = '&#9654;';
+        renderFlights(false);
+      }
+    }
+
+    requestAnimationFrame(flightTick);
+  }
+  requestAnimationFrame(flightTick);
 
   // Timeline controls
   $('f-slider').addEventListener('input', (e) => {
-    clearInterval(fTimer); fTimer = null; $('f-play').innerHTML = '&#9654;';
-    fIdx = +e.target.value;
+    stopFlightPlay();
+    fSimMs = F_START_MS + parseFloat(e.target.value) * F_TOTAL_MS;
     renderFlights();
   });
   $('f-play').addEventListener('click', () => {
-    if (fTimer) { clearInterval(fTimer); fTimer = null; $('f-play').innerHTML = '&#9654;'; return; }
-    if (fIdx >= F_STEPS.length - 1) fIdx = 0;
-    $('f-play').innerHTML = '&#10074;&#10074;';
-    fTimer = setInterval(() => {
-      if (fIdx >= F_STEPS.length - 1) { clearInterval(fTimer); fTimer = null; $('f-play').innerHTML = '&#9654;'; return; }
-      fIdx++;
+    if (fPlaying) {
+      stopFlightPlay();
       renderFlights();
-    }, 90);
+      return;
+    }
+    clearFlightPulses();
+    const list = filteredFlightsAllTime();
+    if (fSimMs >= F_END_MS - F_MS_PER_DAY) {
+      fSimMs = F_START_MS - F_MS_PER_DAY;
+    }
+    fArrivedIds = new Set();
+    fLaunchIdx = -1;
+    while (fLaunchIdx + 1 < list.length && list[fLaunchIdx + 1].ms <= fSimMs) {
+      fLaunchIdx++;
+      fArrivedIds.add(list[fLaunchIdx].id);
+    }
+    fPlaying = true;
+    fLastFrame = null;
+    fLastChartsWall = 0;
+    $('f-play').innerHTML = '&#10074;&#10074;';
+    renderFlights();
   });
 
-  // Mode toggle (Itineraries vs Segments)
+  // Mode toggle (Segments vs Itineraries)
   document.querySelectorAll('#flt-view button').forEach((b) => b.addEventListener('click', () => {
+    stopFlightPlay();
     fView = b.dataset.v;
     fTopShown = 10; rtShown = 15;
     document.querySelectorAll('#flt-view button').forEach((x) => x.classList.toggle('on', x === b));
@@ -1249,8 +1479,8 @@
     setFlightFilter({ air: $('flt-air').value, apt: $('flt-apt').value, eq: $('flt-eq').value });
   }));
   $('flt-reset').addEventListener('click', () => {
-    clearInterval(fTimer); fTimer = null; $('f-play').innerHTML = '&#9654;';
-    fIdx = F_STEPS.length - 1;
+    stopFlightPlay();
+    fSimMs = F_END_MS;
     setFlightFilter({ air: '', apt: '', eq: '' });
   });
   document.querySelectorAll('#f-mode button').forEach((b) => b.addEventListener('click', () => {

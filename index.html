@@ -98,8 +98,8 @@
   <section id="tab-flights" class="tab-panel">
     <div id="filter-bar">
       <div class="seg" id="flt-view" style="border-bottom:none">
-        <button data-v="itineraries" class="on">Itineraries</button>
-        <button data-v="segments">Segments</button>
+        <button data-v="segments" class="on">Segments</button>
+        <button data-v="itineraries">Itineraries</button>
       </div>
       <label>Airline <select id="flt-air"></select></label>
       <label>Airport <select id="flt-apt"></select></label>
@@ -111,7 +111,7 @@
       <div id="flight-map" class="map-canvas"></div>
       <div id="f-timeline" class="timeline-card">
         <div class="head"><div class="year" id="f-yr"></div><button id="f-play" class="tl-play" title="Play">▶</button></div>
-        <input id="f-slider" class="tl-slider" type="range" min="0" max="0" step="1" value="0" />
+        <input id="f-slider" class="tl-slider" type="range" min="0" max="1" step="0.0005" value="1" />
         <div class="stats"><b id="f-count"></b><br><span id="f-sub"></span></div>
       </div>
       <div id="f-map-legend"></div>
@@ -119,10 +119,10 @@
     <div class="wrap">
       <div class="card">
         <div class="card-head">
-          <h3 id="f-year-title">Itineraries by year</h3>
+          <h3 id="f-year-title">Segments by year</h3>
           <div class="card-controls">
             <div class="seg" id="f-ymetric">
-              <button data-ym="count" class="on" id="f-ym-count">Itineraries</button>
+              <button data-ym="count" class="on" id="f-ym-count">Segments</button>
               <button data-ym="miles">Miles</button>
             </div>
             <div class="seg" id="f-mode">
