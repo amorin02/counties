@@ -1323,18 +1323,7 @@
 
   // Check whether `it` must wait for any in-flight pulse (connecting leg, same-day/next-day chain, or return trip)
   function isFlightBlocked(it, wallNow) {
-    for (let i = 0; i < fPulses.length; i++) {
-      const p = fPulses[i];
-      if (p.arrived && wallNow >= p.startWall + p.travelMs + F_CONN_GAP_MS) continue;
-      if (wallNow < p.startWall + p.travelMs + F_CONN_GAP_MS) {
-        const dtDays = (it.ms - p.item.ms) / F_MS_PER_DAY;
-        const pairKey = `${p.item.date}|${p.item.from}|${p.item.to}>${it.date}|${it.from}|${it.to}`;
-        const connects = ITIN_PAIRS.has(pairKey) || dtDays <= 1.01;
-        const returnsOrContinues = sameFlightArea(p.item.to, it.from) || sameFlightArea(p.item.from, it.to);
-        if (connects || returnsOrContinues) return true;
-      }
-    }
-    return false;
+    return fPulses.some((p) => wallNow < p.startWall + p.travelMs + F_CONN_GAP_MS);
   }
 
   // Launch an animated path pulse + moving dot for a flight/itinerary
