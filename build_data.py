@@ -22,7 +22,7 @@ import pandas as pd
 # Config (adjust paths to match your local machine)
 # =============================================================================
 REPO_DIR = Path(__file__).resolve().parent
-DATA_DIR = REPO_DIR / "data"
+DATA_DIR = REPO_DIR  # the site loads these JSON files from the repo root
 
 COUNTY_DIR = Path(r"C:\Users\amste\Documents\Python\County Hosting")
 SHAPEFILE = COUNTY_DIR / r"cb_2024_us_county_5m\cb_2024_us_county_5m.shp"
