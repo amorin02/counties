@@ -1,5 +1,5 @@
 // Year in Review tab
-const RED = '#cc2929', LIGHT = '#b6ddfa', NONE = '#e2e1dc';
+const RED = '#cc2929', NAVY = '#1b4b8a', LIGHT = '#b6ddfa', NONE = '#e2e1dc';
 const R = Math.PI / 180;
 
 // Albers lower 48, with Alaska and Hawaii as insets
@@ -79,8 +79,8 @@ export async function initReview({ $, esc, nf, counties, geom, states, flights, 
         <div><h4>Counties: <span style="color:${RED}">new in ${y}</span></h4>
           ${svg(`Counties added in ${y}`, paths, (id) => (addedIds.has(id) ? RED : oldIds.has(id) ? '#6bc3e6' : NONE))}</div>
         <div><h4>${stateCount} states visited ${listed ? `in ${y}` : `through ${y}`}${newStates.length ? ` (new: ${esc(newStates.join(', '))})` : ''}</h4>
-          ${svg(`States visited through ${y}`, statePaths, (s) => (newStates.includes(s) ? RED : shown.has(s) ? LIGHT : NONE))}
-          <div class="kpi-s">Blue: visited ${listed ? `in ${y}` : `by the end of ${y}`}. Red: first visit in ${y}.</div></div>
+          ${svg(`States visited through ${y}`, statePaths, (s) => (newStates.includes(s) ? RED : listed && shown.has(s) ? NAVY : allStates.has(s) ? LIGHT : NONE))}
+          <div class="kpi-s">${listed ? `Dark blue: visited in ${y}. Light blue: visited before, not in ${y}.` : `Light blue: visited before ${y}.`} Red: first visit in ${y}.</div></div>
       </div>
       <div class="ry-grid">
         ${list('Biggest additions by state', byState.slice(0, 3).map(([s, n]) => `${esc(s)} (${n})`))}
