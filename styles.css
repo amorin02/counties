@@ -517,3 +517,4 @@ body {
 .map-shell:has(#f-25:not([hidden])) #f-map-legend { display: none; }
 #f-25 td, #f-25 th { padding: 1px 8px 1px 0; text-align: left; white-space: nowrap; }
 @media (max-width: 860px) { #f-25 { position: static; max-height: 320px; } }
+#tab-review { max-width: 1120px; margin: 0 auto; padding: 24px 20px; }

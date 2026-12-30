@@ -1,0 +1,10 @@
+{
+  "2019": ["California", "Connecticut", "Delaware", "District of Columbia", "Illinois", "Maryland", "Massachusetts", "New Hampshire", "New Jersey", "New York", "Pennsylvania", "Virginia", "West Virginia"],
+  "2020": ["Connecticut", "Delaware", "District of Columbia", "Maryland", "Massachusetts", "New Jersey", "New York", "Pennsylvania", "Rhode Island", "Virginia"],
+  "2021": ["California", "Connecticut", "Delaware", "District of Columbia", "Maryland", "Massachusetts", "New Jersey", "New York", "Pennsylvania", "Virginia"],
+  "2022": ["Connecticut", "Delaware", "District of Columbia", "Georgia", "Louisiana", "Maine", "Maryland", "Massachusetts", "New Hampshire", "New Jersey", "New York", "Pennsylvania", "Virginia"],
+  "2023": ["Arizona", "Connecticut", "Delaware", "District of Columbia", "Maryland", "Massachusetts", "New Jersey", "New York", "North Carolina", "Ohio", "Pennsylvania", "Rhode Island", "Virginia", "West Virginia"],
+  "2024": ["Arizona", "California", "Colorado", "Connecticut", "Delaware", "District of Columbia", "Illinois", "Indiana", "Kentucky", "Louisiana", "Maryland", "Massachusetts", "Michigan", "Mississippi", "New Hampshire", "New Jersey", "New York", "Ohio", "Oregon", "Pennsylvania", "Tennessee", "Texas", "Vermont", "Virginia", "West Virginia", "Wisconsin"],
+  "2025": ["Arizona", "Colorado", "Connecticut", "Delaware", "District of Columbia", "Florida", "Georgia", "Illinois", "Maine", "Maryland", "Massachusetts", "Missouri", "New Jersey", "New York", "North Carolina", "Ohio", "Pennsylvania", "South Carolina", "Tennessee", "Utah", "Virginia", "Wisconsin"],
+  "2026": ["Arizona", "Arkansas", "California", "Connecticut", "Delaware", "District of Columbia", "Florida", "Hawaii", "Illinois", "Indiana", "Kansas", "Kentucky", "Maryland", "Massachusetts", "Minnesota", "Missouri", "New Hampshire", "New Jersey", "New Mexico", "New York", "North Carolina", "Ohio", "Oklahoma", "Pennsylvania", "Rhode Island", "Texas", "Vermont", "Virginia"]
+}

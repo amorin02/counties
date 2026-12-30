@@ -1,5 +1,5 @@
-// Year in Review card (Summary tab)
-const RED = '#cc2929', NAVY = '#1b4b8a', LIGHT = '#b6ddfa', NONE = '#e2e1dc';
+// Year in Review tab
+const RED = '#cc2929', LIGHT = '#b6ddfa', NONE = '#e2e1dc';
 const R = Math.PI / 180;
 
 // Albers lower 48, with Alaska and Hawaii as insets
@@ -16,9 +16,11 @@ const project = ([lon, lat]) => {
 const path = (g) => (g.type === 'Polygon' ? [g.coordinates] : g.coordinates)
   .map((poly) => poly.map((ring) => `M${ring.map((c) => project(c).map((v) => v.toFixed(1))).join('L')}Z`).join('')).join('');
 
-export function initReview({ $, esc, nf, counties, geom, states, flights, arcs, updated }) {
-  const host = $('sum-highlights');
+export async function initReview({ $, esc, nf, counties, geom, states, flights, arcs, updated }) {
+  const host = $('tab-review');
   if (!host) return;
+  // States visited each year, filled in by hand (see states_by_year.json)
+  const byYear = await fetch('states_by_year.json').then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
   const C = Object.entries(counties).map(([id, c]) => {
     const dates = [c.t, c.v, c.s, c.l].filter(Boolean);
     return { ...c, id, y: dates.length ? Math.floor(Math.min(...dates) / 100) : null };
@@ -26,7 +28,7 @@ export function initReview({ $, esc, nf, counties, geom, states, flights, arcs, 
   const card = document.createElement('div');
   card.className = 'card';
   card.innerHTML = '<div class="card-head"><h3>Year in review</h3><select id="ry-year" aria-label="Year"></select></div><div id="ry-body"></div>';
-  host.after(card);
+  host.append(card);
 
   const years = [...new Set([...C.map((c) => c.y), ...flights.map((f) => f[0])])].filter((y) => y > 2010).sort((a, b) => b - a);
   $('ry-year').innerHTML = years.map((y) => `<option>${y}</option>`).join('');
@@ -50,6 +52,10 @@ export function initReview({ $, esc, nf, counties, geom, states, flights, arcs, 
     const before = new Set(C.filter((c) => c.y && c.y < y).map((c) => c.st));
     const newStates = [...new Set(added.map((c) => c.st))].filter((s) => !before.has(s));
     const allStates = new Set(upTo.map((c) => c.st));
+    // Years without a hand-kept list fall back to every state visited so far
+    const listed = byYear[y];
+    const shown = new Set(listed ? [...listed, ...newStates] : allStates);
+    const stateCount = shown.size - (shown.has('District of Columbia') ? 1 : 0);
     const byState = tally(added, (c) => c.st);
     const sorted = added.slice().sort((a, b) => b.p - a.p);
     const fl = flights.filter((f) => f[0] === y), prev = flights.filter((f) => f[0] === y - 1), old = flights.filter((f) => f[0] < y);
@@ -60,7 +66,6 @@ export function initReview({ $, esc, nf, counties, geom, states, flights, arcs, 
     const vs = (now, was) => `${now >= was ? '+' : '−'}${nf(Math.abs(now - was))} vs ${y - 1}`;
     const cName = (c) => (c ? `${esc(c.n)}, ${esc(c.st)} (pop. ${nf(c.p)})` : 'None');
     const addedIds = new Set(added.map((c) => c.id)), oldIds = new Set(upTo.map((c) => c.id));
-    const gained = new Set(byState.map((s) => s[0]));
 
     $('ry-body').innerHTML = `
       <p class="kpi-s">${updated.startsWith(String(y)) ? `Year to date, as of ${esc(updated)}` : `Full year ${y}`}</p>
@@ -73,9 +78,9 @@ export function initReview({ $, esc, nf, counties, geom, states, flights, arcs, 
       <div class="ry-grid">
         <div><h4>Counties: <span style="color:${RED}">new in ${y}</span></h4>
           ${svg(`Counties added in ${y}`, paths, (id) => (addedIds.has(id) ? RED : oldIds.has(id) ? '#6bc3e6' : NONE))}</div>
-        <div><h4>${allStates.size - (allStates.has("District of Columbia") ? 1 : 0)} states visited${newStates.length ? ` (new: ${esc(newStates.join(', '))})` : ''}</h4>
-          ${svg(`States visited through ${y}`, statePaths, (s) => (newStates.includes(s) ? RED : gained.has(s) ? NAVY : allStates.has(s) ? LIGHT : NONE))}
-          <div class="kpi-s">Red: new state. Navy: new counties this year.</div></div>
+        <div><h4>${stateCount} states visited ${listed ? `in ${y}` : `through ${y}`}${newStates.length ? ` (new: ${esc(newStates.join(', '))})` : ''}</h4>
+          ${svg(`States visited through ${y}`, statePaths, (s) => (newStates.includes(s) ? RED : shown.has(s) ? LIGHT : NONE))}
+          <div class="kpi-s">Blue: visited ${listed ? `in ${y}` : `by the end of ${y}`}. Red: first visit in ${y}.</div></div>
       </div>
       <div class="ry-grid">
         ${list('Biggest additions by state', byState.slice(0, 3).map(([s, n]) => `${esc(s)} (${n})`))}
